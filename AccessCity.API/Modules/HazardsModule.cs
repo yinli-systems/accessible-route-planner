@@ -18,6 +18,8 @@ public static class HazardsModule
         services.AddHttpClient<LocalVisionAccessibilityInferenceProvider>();
         services.AddHttpClient<OpenAiAccessibilityInferenceProvider>();
         services.AddHttpClient<NebiusAccessibilityInferenceProvider>();
+        services.AddHttpClient<OpenAiCompatibleVlmAccessibilityInferenceProvider>();
+        services.AddHttpClient<LocalVlmAccessibilityInferenceProvider>();
         services.AddScoped<IAccessibilityAiInferenceService, AccessibilityAiInferenceService>();
         services.AddScoped<IDashboardQueryService, DashboardQueryService>();
 

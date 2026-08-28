@@ -15,11 +15,20 @@ import { useAuth } from '@/context/AuthContext';
 import { AppTheme } from '@/constants/theme';
 import { getItemAsync, setItemAsync } from '@/services/sessionStorage';
 import {
+  ACCESSIBILITY_PREFERENCES_STORAGE_KEY,
+  DEFAULT_ACCESSIBILITY_PREFERENCES,
   accountService,
   type AccessibilityPreferences,
   type AccountProfile,
   type NotificationSettings,
 } from '@/services/account.service';
+import { CLINICAL_TRIAL_DISCLAIMER } from '@/constants/assistClaims';
+import {
+  SENSORY_MODE_COPY,
+  loadSensoryMode,
+  saveSensoryMode,
+  type SensoryMode,
+} from '@/services/sensoryMode';
 
 type ProfileAction = {
   id: string;
@@ -30,17 +39,6 @@ type ProfileAction = {
     | React.ComponentProps<typeof MaterialCommunityIcons>['name'];
   iconFamily: 'ionicons' | 'feather' | 'material';
   route?: string;
-};
-
-const PREFERENCES_STORAGE_KEY = 'accesscity_accessibility_preferences';
-
-const DEFAULT_ACCESSIBILITY_PREFERENCES: AccessibilityPreferences = {
-  mobilityDevice: 'Manual wheelchair',
-  avoidStairs: true,
-  avoidSteepIncline: true,
-  preferCurbRamps: true,
-  preferSmoothSurface: true,
-  maxDetourToleranceMinutes: 30,
 };
 
 const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
@@ -201,6 +199,7 @@ export default function Profile() {
   const [accountProfile, setAccountProfile] = React.useState<AccountProfile | null>(null);
   const [profileNameDraft, setProfileNameDraft] = React.useState(fallbackFullName);
   const [preferences, setPreferences] = React.useState<AccessibilityPreferences>(DEFAULT_ACCESSIBILITY_PREFERENCES);
+  const [sensoryMode, setSensoryMode] = React.useState<SensoryMode>('standard');
   const [isEditingPreferences, setIsEditingPreferences] = React.useState(false);
   const [notificationSettings, setNotificationSettings] = React.useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
   const [activePanel, setActivePanel] = React.useState<
@@ -215,12 +214,15 @@ export default function Profile() {
 
     async function loadProfileData() {
       const [storedPreferencesResult, accountResult, notificationsResult] = await Promise.allSettled([
-        getItemAsync(PREFERENCES_STORAGE_KEY),
+        getItemAsync(ACCESSIBILITY_PREFERENCES_STORAGE_KEY),
         accountService.getProfile(),
         accountService.getNotificationSettings(),
       ]);
 
       if (!isMounted) return;
+
+      const nextSensory = await loadSensoryMode();
+      if (isMounted) setSensoryMode(nextSensory);
 
       if (accountResult.status === 'fulfilled') {
         setAccountProfile(accountResult.value);
@@ -258,7 +260,7 @@ export default function Profile() {
   async function persistPreferences(nextPreferences: AccessibilityPreferences) {
     setPreferences(nextPreferences);
     try {
-      await setItemAsync(PREFERENCES_STORAGE_KEY, JSON.stringify(nextPreferences));
+      await setItemAsync(ACCESSIBILITY_PREFERENCES_STORAGE_KEY, JSON.stringify(nextPreferences));
       const profile = await accountService.updateProfile({ accessibilityPreferences: nextPreferences });
       setAccountProfile(profile);
     } catch (error) {
@@ -470,6 +472,36 @@ export default function Profile() {
               <Text style={styles.statLabel}>Community impact</Text>
             </View>
           </View>
+        </View>
+
+        <View style={styles.preferencesCard}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>How you get directions</Text>
+          </View>
+          <Text style={styles.preferenceHint}>
+            Sensory mode is separate from mobility. Audio first never turns on wheelchair steep-avoid. {CLINICAL_TRIAL_DISCLAIMER}
+          </Text>
+          {(['blv', 'deaf_mute', 'standard'] as SensoryMode[]).map((item) => {
+            const selected = sensoryMode === item;
+            return (
+              <TouchableOpacity
+                key={item}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={SENSORY_MODE_COPY[item].shortLabel}
+                onPress={() => {
+                  setSensoryMode(item);
+                  void saveSensoryMode(item);
+                }}
+                style={[styles.preferenceRow, selected && styles.preferenceRowEditable]}
+              >
+                <View style={styles.preferenceLeft}>
+                  <Text style={styles.preferenceLabel}>{SENSORY_MODE_COPY[item].label}</Text>
+                </View>
+                <Text style={styles.preferenceValue}>{SENSORY_MODE_COPY[item].shortLabel}</Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         <View style={styles.preferencesCard}>

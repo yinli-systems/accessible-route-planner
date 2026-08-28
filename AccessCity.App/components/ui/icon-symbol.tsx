@@ -17,6 +17,7 @@ const MAPPING = {
   'paperplane.fill': 'explore',
   'exclamationmark.triangle.fill': 'warning',
   'person.fill': 'person',
+  'ear.fill': 'hearing',
   'chevron.left.forwardslash.chevron.right': 'code',
   'chevron.right': 'chevron-right',
 } as IconMapping;

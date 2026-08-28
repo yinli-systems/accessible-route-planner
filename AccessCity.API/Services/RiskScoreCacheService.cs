@@ -5,6 +5,11 @@ using Microsoft.Extensions.Caching.Hybrid;
 
 namespace AccessCity.API.Services;
 
+/// <summary>
+/// Content-addressable risk-score cache.
+/// Storage remains HybridCache (see remaining tile/spatial/dashboard surfaces), but keys
+/// share <see cref="RouteRequestFingerprint"/> hazard + profile invalidation with the route cache.
+/// </summary>
 public interface IRiskScoreCacheService
 {
     Task<RiskScoreResponse> GetOrComputeAsync(
@@ -20,6 +25,14 @@ public interface IRiskScoreCacheService
     string BuildKey(double latitude, double longitude, double radiusMetres);
 
     string BuildKey(string prefix, double latitude, double longitude, double radiusMetres);
+
+    string BuildKey(
+        string prefix,
+        double latitude,
+        double longitude,
+        double radiusMetres,
+        IEnumerable<HazardReport>? hazards,
+        string? profile);
 }
 
 public sealed class RiskScoreCacheService : IRiskScoreCacheService
@@ -111,5 +124,18 @@ public sealed class RiskScoreCacheService : IRiskScoreCacheService
         return string.Create(
             CultureInfo.InvariantCulture,
             $"{prefix}:{roundedLatitude.ToString(coordinateFormat, CultureInfo.InvariantCulture)}:{roundedLongitude.ToString(coordinateFormat, CultureInfo.InvariantCulture)}:{radiusBucket}");
+    }
+
+    public string BuildKey(
+        string prefix,
+        double latitude,
+        double longitude,
+        double radiusMetres,
+        IEnumerable<HazardReport>? hazards,
+        string? profile)
+    {
+        var locationKey = BuildKey(prefix, latitude, longitude, radiusMetres);
+        var context = RouteRequestFingerprint.RiskScoreContext(hazards, profile);
+        return $"{locationKey}:{context}";
     }
 }

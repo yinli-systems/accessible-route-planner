@@ -263,6 +263,102 @@ public sealed class AccessibilityVerificationTests : IClassFixture<AccessCityApi
         Assert.Equal(before.Path.Smoothness, after.Path.Smoothness);
     }
 
+    [Fact]
+    public async Task Pending_Vision_Candidate_Does_Not_Write_Route_Edge_Overlay()
+    {
+        var client = await _factory.CreateAdminAuthenticatedClientAsync();
+        await _factory.ImportOsmAsync(client);
+        var assetId = await FindAssetIdAsync("node:1005");
+
+        using var beforeScope = _factory.Services.CreateScope();
+        var beforeDb = beforeScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var overlayCountBefore = await beforeDb.RouteEdgeOverlays.CountAsync();
+        var walkwayBefore = await beforeDb.RouteEdges
+            .Where(edge => edge.SourceWayId == 2001)
+            .Select(edge => new { edge.HasBarrier, edge.WheelchairAccessibilityPenaltySeconds })
+            .ToListAsync();
+
+        var submitResponse = await client.PostAsJsonAsync(
+            $"/api/v1/spatial/infrastructure/{assetId}/accessibility-verifications",
+            new AccessibilityVerificationRequest
+            {
+                ObservedAtUtc = DateTime.UtcNow,
+                Source = "ai_candidate_review",
+                Path = new AccessibilityPathAttributes
+                {
+                    HasBarrier = true
+                }
+            });
+
+        submitResponse.EnsureSuccessStatusCode();
+        var submitted = await submitResponse.Content.ReadFromJsonAsync<AccessibilityVerificationResponse>();
+        Assert.NotNull(submitted);
+        Assert.Equal(AccessibilityVerificationStatus.Pending, submitted!.Status);
+
+        using var afterScope = _factory.Services.CreateScope();
+        var afterDb = afterScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var overlayCountAfter = await afterDb.RouteEdgeOverlays.CountAsync();
+        var walkwayAfter = await afterDb.RouteEdges
+            .Where(edge => edge.SourceWayId == 2001)
+            .Select(edge => new { edge.HasBarrier, edge.WheelchairAccessibilityPenaltySeconds })
+            .ToListAsync();
+
+        Assert.Equal(overlayCountBefore, overlayCountAfter);
+        Assert.Equal(walkwayBefore, walkwayAfter);
+    }
+
+    [Fact]
+    public async Task Accepted_Obstacle_Writes_Overlay_And_Increases_Edge_Cost()
+    {
+        var client = await _factory.CreateAdminAuthenticatedClientAsync();
+        await _factory.ImportOsmAsync(client);
+        var assetId = await FindAssetIdAsync("node:1005");
+
+        using var beforeScope = _factory.Services.CreateScope();
+        var beforeDb = beforeScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var walkwayBefore = await beforeDb.RouteEdges
+            .Where(edge => edge.SourceWayId == 2001)
+            .OrderBy(edge => edge.Id)
+            .Select(edge => edge.WheelchairAccessibilityPenaltySeconds)
+            .ToListAsync();
+        Assert.NotEmpty(walkwayBefore);
+
+        var submitResponse = await client.PostAsJsonAsync(
+            $"/api/v1/spatial/infrastructure/{assetId}/accessibility-verifications",
+            new AccessibilityVerificationRequest
+            {
+                ObservedAtUtc = DateTime.UtcNow,
+                Source = "field_survey",
+                Path = new AccessibilityPathAttributes
+                {
+                    HasBarrier = true
+                }
+            });
+        submitResponse.EnsureSuccessStatusCode();
+        var submitted = await submitResponse.Content.ReadFromJsonAsync<AccessibilityVerificationResponse>();
+        Assert.NotNull(submitted);
+
+        var applyResponse = await client.PostAsJsonAsync(
+            $"/api/v1/admin/accessibility-verifications/{submitted!.Id}/apply",
+            new AccessibilityVerificationReviewRequest { Notes = "Confirmed barrier on walkway." });
+        applyResponse.EnsureSuccessStatusCode();
+
+        using var afterScope = _factory.Services.CreateScope();
+        var afterDb = afterScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var overlays = await afterDb.RouteEdgeOverlays
+            .Where(overlay => overlay.SubmissionId == submitted.Id)
+            .ToListAsync();
+        Assert.NotEmpty(overlays);
+        Assert.All(overlays, overlay => Assert.True(overlay.HasBarrier));
+
+        var walkwayAfter = await afterDb.RouteEdges
+            .Where(edge => edge.SourceWayId == 2001)
+            .OrderBy(edge => edge.Id)
+            .ToListAsync();
+        Assert.Contains(walkwayAfter, edge => edge.HasBarrier);
+        Assert.True(walkwayAfter.Max(edge => edge.WheelchairAccessibilityPenaltySeconds) > walkwayBefore.Max());
+    }
+
     private async Task<long> FindAssetIdAsync(string sourceRecordId)
     {
         using var scope = _factory.Services.CreateScope();

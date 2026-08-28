@@ -22,6 +22,13 @@ public static class RouteGraphPreprocessor
         {
             graphData.ContractionHierarchies = ContractionHierarchy.BuildForAllProfiles(graphData.Nodes);
         }
+
+        if (graphData.CchTopology is null && (options.UseCch || options.CchPackedArtifacts))
+        {
+            graphData.CchTopology = CustomizableContractionHierarchy.TryBuildTopology(
+                graphData.Nodes,
+                options.RouteGraphMaxCchNodes);
+        }
     }
 
     public static RouteGraphPreprocessingData? BuildAltPreprocessing(RouteGraphData graphData, RoutingOptions options)

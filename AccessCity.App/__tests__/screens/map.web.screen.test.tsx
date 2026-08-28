@@ -5,6 +5,7 @@ const mockUseLocalSearchParams = jest.fn(() => ({}));
 
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockUseLocalSearchParams(),
+  usePathname: () => '/map',
 }));
 
 jest.mock('@/components/MapView', () => function MockMapView(props: any) {
@@ -42,7 +43,22 @@ jest.mock('@/services/geocoding.service', () => ({
   },
 }));
 
+jest.mock('@/services/account.service', () => {
+  const actual = jest.requireActual('@/services/account.service');
+  return {
+    ...actual,
+    accountService: {
+      getProfile: jest.fn(),
+      updateProfile: jest.fn(),
+      getNotificationSettings: jest.fn(),
+      updateNotificationSettings: jest.fn(),
+      submitSupportContact: jest.fn(),
+    },
+  };
+});
+
 import MapPageWeb from '@/app/(tabs)/map.web';
+import { accountService } from '@/services/account.service';
 import { hazardsService } from '@/services/hazards.service';
 import { routingService } from '@/services/routing.service';
 import { geocodingService } from '@/services/geocoding.service';
@@ -75,6 +91,18 @@ describe('MapPageWeb', () => {
       reasons: ['Avoids known hazards'],
       limitations: [],
       generatedAtUtc: '2026-05-25T00:00:00Z',
+    });
+    jest.mocked(accountService.getProfile).mockResolvedValue({
+      email: 'user@example.com',
+      fullName: 'Test User',
+      accessibilityPreferences: {
+        mobilityDevice: 'Manual wheelchair',
+        avoidStairs: true,
+        avoidSteepIncline: true,
+        preferCurbRamps: true,
+        preferSmoothSurface: true,
+        maxDetourToleranceMinutes: 30,
+      },
     });
   });
 
@@ -115,6 +143,68 @@ describe('MapPageWeb', () => {
     expect(getByText('1.2 km')).toBeTruthy();
     await waitFor(() => expect(getByText('Compared 3 route options')).toBeTruthy());
     expect(getByText('This route avoids known hazards and keeps to smoother pavements.')).toBeTruthy();
+  });
+
+  it('sends API standard when the Walking chip is selected', async () => {
+    jest.mocked(hazardsService.getHazardsPage).mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      limit: 100,
+      hasMore: false,
+    });
+
+    const { getByText } = render(<MapPageWeb />);
+
+    await waitFor(() => expect(routingService.getSafePathOptionsResolved).toHaveBeenCalled());
+    fireEvent.press(getByText('Walking'));
+
+    await waitFor(() => {
+      expect(routingService.getSafePathOptionsResolved).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: 'standard',
+        }),
+      );
+    });
+    const profiles = jest.mocked(routingService.getSafePathOptionsResolved).mock.calls.map(
+      (call) => call[0]?.profile,
+    );
+    expect(profiles).not.toContain('walking');
+  });
+
+  it('hydrates the web map profile from the account mobility device', async () => {
+    jest.mocked(accountService.getProfile).mockResolvedValue({
+      email: 'user@example.com',
+      fullName: 'Walker',
+      accessibilityPreferences: {
+        mobilityDevice: 'Walking',
+        avoidStairs: false,
+        avoidSteepIncline: true,
+        preferCurbRamps: false,
+        preferSmoothSurface: false,
+        maxDetourToleranceMinutes: 15,
+      },
+    });
+    jest.mocked(hazardsService.getHazardsPage).mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      limit: 100,
+      hasMore: false,
+    });
+
+    render(<MapPageWeb />);
+
+    await waitFor(() => {
+      expect(routingService.getSafePathOptionsResolved).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: 'standard',
+          preferences: expect.arrayContaining(['avoid-steep-hills']),
+        }),
+      );
+    });
+    const profiles = jest.mocked(routingService.getSafePathOptionsResolved).mock.calls.map(
+      (call) => call[0]?.profile,
+    );
+    expect(profiles).not.toContain('walking');
   });
 
   it('searches a destination and recalculates the route', async () => {

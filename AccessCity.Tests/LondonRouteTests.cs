@@ -46,6 +46,7 @@ public class SpecificRouteTests : IClassFixture<AccessCityApiFactory>
         _output.WriteLine($"- **Distance**: {result!.Distance:F1}m");
         _output.WriteLine($"- **Estimated Time**: {result.EstimatedTime:F1} mins");
         _output.WriteLine($"- **Safety Score**: {result.SafetyScore:P1}");
+        RouteGeometryAssertions.AssertPlausibleWalkingGeometry(result, -0.0979, 51.4925, -0.1007, 51.4958);
     }
 
     [Fact]
@@ -70,6 +71,7 @@ public class SpecificRouteTests : IClassFixture<AccessCityApiFactory>
         _output.WriteLine($"- **Distance**: {result!.Distance:F1}m");
         _output.WriteLine($"- **Estimated Time**: {result.EstimatedTime:F1} mins");
         _output.WriteLine($"- **Safety Score**: {result.SafetyScore:P1}");
+        RouteGeometryAssertions.AssertPlausibleWalkingGeometry(result, -1.8926, 52.4789, -1.8989, 52.4777);
     }
 
     [Fact]
@@ -94,6 +96,7 @@ public class SpecificRouteTests : IClassFixture<AccessCityApiFactory>
         _output.WriteLine($"- **Distance**: {result!.Distance:F1}m");
         _output.WriteLine($"- **Estimated Time**: {result.EstimatedTime:F1} mins");
         _output.WriteLine($"- **Safety Score**: {result.SafetyScore:P1}");
+        RouteGeometryAssertions.AssertPlausibleWalkingGeometry(result, -0.0979, 51.4925, -0.1019, 51.4947);
     }
 
     [Fact]
@@ -117,5 +120,6 @@ public class SpecificRouteTests : IClassFixture<AccessCityApiFactory>
         _output.WriteLine($"- **Distance**: {result!.Distance:F1}m");
         _output.WriteLine($"- **Estimated Time**: {result.EstimatedTime:F1} mins");
         _output.WriteLine($"- **Safety Score**: {result.SafetyScore:P1}");
+        RouteGeometryAssertions.AssertPlausibleWalkingGeometry(result, -0.0979, 51.4925, -0.1142, 51.5035);
     }
 }

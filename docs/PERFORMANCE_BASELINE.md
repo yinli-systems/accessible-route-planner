@@ -37,9 +37,9 @@ Stable warm-path results from the final run:
 The same run had a `safe path` cold request of 983.74 ms. Earlier cold runs
 against the public OSRM endpoint ranged from about 1 to 2.4 seconds. That
 variance belongs to the upstream route service and network, not the local
-PostGIS/Redis hot path. The production target should therefore use a
-self-hosted or private OSRM endpoint and keep the public endpoint only as a
-development fallback.
+PostGIS/Redis hot path. Local Compose and production now default to a
+self-hosted OSRM foot instance (`docs/OSRM_SELF_HOSTED.md`). The public demo
+host is not a configured default and is rejected outside Development.
 
 ## Offline city-sized graph validation
 

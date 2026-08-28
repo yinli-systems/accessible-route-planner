@@ -27,6 +27,7 @@ jest.mock('expo-router', () => {
     Stack,
     useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
     useSegments: () => [],
+    usePathname: jest.fn(() => '/'),
     Tabs: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   };
 });
@@ -47,9 +48,14 @@ jest.mock('@/hooks/use-color-scheme', () => ({
   useColorScheme: () => 'light',
 }));
 
-import RootLayout from '@/app/_layout';
+import RootLayout, { unstable_settings } from '@/app/_layout';
 
 describe('RootLayout', () => {
+  it('starts on the landing screen instead of preloading the Map tab', () => {
+    expect(unstable_settings.initialRouteName).toBe('index');
+    expect((unstable_settings as { initialRouteName?: string; anchor?: string }).anchor).toBeUndefined();
+  });
+
   it('mounts root providers and stack', async () => {
     const { UNSAFE_root } = render(<RootLayout />);
     await act(async () => {

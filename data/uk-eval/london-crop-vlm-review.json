@@ -1,0 +1,7 @@
+{
+  "schemaVersion": "accesscity-crop-vlm-review.v1",
+  "forRouteDecision": false,
+  "note": "Crop VLM proposals never write RouteSafetyCost. Human accept only.",
+  "inclusiveMobility": "Department for Transport, Inclusive Mobility: A Guide to Best Practice on Access to Pedestrian and Transport Infrastructure (2021), https://www.gov.uk/government/publications/inclusive-mobility-a-guide-to-best-practice-on-access-to-pedestrian-and-transport-infrastructure",
+  "items": []
+}

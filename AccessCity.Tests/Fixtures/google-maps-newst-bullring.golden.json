@@ -1,0 +1,17 @@
+{
+  "label": "Recorded Google Maps walking polyline fixture — not a live Directions API call",
+  "source": "google-maps-walking-directions-recorded-fixture",
+  "routeName": "birmingham-newst-to-bullring",
+  "recordedAt": "2026-08-01",
+  "profile": "walking",
+  "start": { "lat": 52.4777, "lng": -1.8989 },
+  "end": { "lat": 52.4776, "lng": -1.8943 },
+  "distanceMetres": 430,
+  "coordinates": [
+    [-1.8989, 52.4777],
+    [-1.8978, 52.47768],
+    [-1.8966, 52.47765],
+    [-1.8954, 52.47762],
+    [-1.8943, 52.4776]
+  ]
+}

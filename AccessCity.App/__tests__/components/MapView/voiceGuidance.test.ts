@@ -4,6 +4,7 @@ jest.mock('expo-speech', () => ({
 }));
 
 import * as Speech from 'expo-speech';
+import { AccessibilityInfo } from 'react-native';
 import {
   stepsFromApi,
   stopVoiceGuidance,
@@ -37,6 +38,14 @@ describe('voiceGuidance', () => {
     runVoiceGuidance(0, 0, [{ toLat: 1, toLng: 1, instruction: '  Go  ' }], ref);
     expect(Speech.speak).toHaveBeenCalledWith('Go', expect.any(Object));
     expect(ref.current).toBe(0);
+  });
+
+  it('announces the spoken step for VoiceOver', () => {
+    const spy = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+    const ref = { current: -1 };
+    runVoiceGuidance(0, 0, [{ toLat: 1, toLng: 1, instruction: 'Turn left.' }], ref);
+    expect(spy).toHaveBeenCalledWith('Turn left.');
+    spy.mockRestore();
   });
 
   it('stepsFromCoordinates returns arrive instruction for straight line', () => {

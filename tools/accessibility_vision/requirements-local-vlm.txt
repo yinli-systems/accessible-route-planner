@@ -1,0 +1,16 @@
+# Local multimodal crop review on Apple Silicon (not the L20 ConvNeXt detector).
+# Install on the Mac that will run AiEnrichment__Provider=local-vlm:
+#
+#   python3 -m venv .venv-local-vlm
+#   source .venv-local-vlm/bin/activate
+#   pip install -r tools/accessibility_vision/requirements-local-vlm.txt
+#
+# mlx-vlm is Apple Silicon only. On CI / Linux, omit mlx-vlm and use --backend stub.
+
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+pydantic==2.11.5
+Pillow==11.2.1
+huggingface-hub>=0.31.4
+jinja2>=3.1.4
+mlx-vlm>=0.3.0

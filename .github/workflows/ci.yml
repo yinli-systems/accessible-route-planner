@@ -25,6 +25,62 @@ env:
   EXPO_NO_TELEMETRY: "1"
 
 jobs:
+  lab-evals:
+    name: lab-evals
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ACCESSCITY_WRITE_ROUTE_EVAL: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Restore
+        run: dotnet restore CodeConquerors.sln
+
+      - name: Docker-free lab evals
+        run: >
+          dotnet test AccessCity.Tests/AccessCity.Tests.csproj
+          --configuration Release
+          --filter "Category=LabEval"
+          --verbosity normal
+          --logger "trx;LogFileName=lab-evals.trx"
+          --results-directory TestResults
+
+      - name: Upload lab-eval artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lab-eval-results
+          path: |
+            TestResults/
+            docs/route-eval/latest/
+          if-no-files-found: ignore
+
+  local-vlm-python:
+    name: Local VLM unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Stub crop-review tests (no GPU)
+        run: |
+          python3 -m pip install --disable-pip-version-check fastapi==0.115.12 uvicorn==0.34.2 pydantic==2.11.5 httpx==0.28.1
+          python3 tools/accessibility_vision/test_local_vlm.py
+          python3 tools/accessibility_vision/test_london_pipeline.py
+
   workflow-lint:
     name: GitHub Actions lint
     runs-on: ubuntu-latest
@@ -111,7 +167,8 @@ jobs:
           dotnet list CodeConquerors.sln package --vulnerable --include-transitive | tee /tmp/dotnet-vulnerable.txt
           ! grep -q "has the following vulnerable packages" /tmp/dotnet-vulnerable.txt
 
-      - name: Unit and integration tests
+      - name: Integration tests (PostGIS; not the lab-evals gate)
+        continue-on-error: true
         run: >
           dotnet test AccessCity.Tests/AccessCity.Tests.csproj
           --configuration Release

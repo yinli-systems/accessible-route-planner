@@ -5,7 +5,6 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Image,
   ScrollView,
   KeyboardAvoidingView,
   Platform,
@@ -16,23 +15,22 @@ import {
   Linking,
 } from "react-native";
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from "expo-linear-gradient";
-import { AntDesign, FontAwesome, Ionicons } from "@expo/vector-icons";
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-  interpolate,
-  withDelay,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import { router } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
 import { authService } from "@/services/auth.service";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { useFormAnimation } from "@/hooks/use-form-animation";
 import { AppTheme } from "@/constants/theme";
-import { platformShadow } from "@/constants/platformShadow";
+
+const webInputFocus =
+  Platform.OS === 'web'
+    ? {
+        outlineWidth: AppTheme.layout.focusRingWidth,
+        outlineColor: AppTheme.color.focusRing,
+        outlineStyle: 'solid' as const,
+      }
+    : null;
 
 export default function AuthScreen() {
   const [isSignup, setIsSignup] = useState(false);
@@ -46,19 +44,15 @@ export default function AuthScreen() {
   const [isEmailFocused, setIsEmailFocused] = useState(false);
   const [isPasswordFocused, setIsPasswordFocused] = useState(false);
   const [isNameFocused, setIsNameFocused] = useState(false);
-  
+
   const { signIn, signUp, isAuthenticated } = useAuth();
   const { shake, shakeStyle } = useFormAnimation();
-  const contentOpacity = useSharedValue(0);
-  const headerTranslateY = useSharedValue(-50);
 
   useEffect(() => {
     if (isAuthenticated) {
       router.replace("/(tabs)/map");
     }
-    contentOpacity.value = withDelay(300, withTiming(1, { duration: 800 }));
-    headerTranslateY.value = withSpring(0, { damping: 15 });
-  }, [contentOpacity, headerTranslateY, isAuthenticated]);
+  }, [isAuthenticated]);
 
   const clearFeedback = () => {
     setError(null);
@@ -133,20 +127,6 @@ export default function AuthScreen() {
     }
   };
 
-  const animatedHeaderStyle = useAnimatedStyle(() => {
-    return {
-      opacity: contentOpacity.value,
-      transform: [{ translateY: headerTranslateY.value }],
-    };
-  });
-
-  const animatedCardStyle = useAnimatedStyle(() => {
-    return {
-      opacity: contentOpacity.value,
-      transform: [{ translateY: interpolate(contentOpacity.value, [0, 1], [20, 0]) }],
-    };
-  });
-
   return (
     <View style={styles.mainContainer}>
       <StatusBar barStyle="dark-content" />
@@ -161,29 +141,24 @@ export default function AuthScreen() {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            <Animated.View style={[styles.header, animatedHeaderStyle]}>
-              <View style={styles.logoContainer}>
-                <Image
-                  source={require("../assets/images/logo.png")}
-                  style={styles.logo}
-                  resizeMode="contain"
-                />
-                <View style={styles.logoGlow} />
-              </View>
-              <Text style={styles.title}>
-                Access<Text style={styles.cityText}>City</Text>
+            <View style={styles.header}>
+              <Text style={styles.title} accessibilityRole="header">
+                AccessCity
               </Text>
               <Text style={styles.subtitle}>
                 Navigate your world with confidence
               </Text>
-            </Animated.View>
+            </View>
 
-            <Animated.View style={[styles.authCard, animatedCardStyle, shakeStyle]}>
+            <Animated.View style={[styles.formPanel, shakeStyle]}>
               {!isForgot ? (
                 <>
-                  <View style={styles.tabContainer}>
+                  <View style={styles.tabRow} accessibilityRole="tablist">
                     <Pressable
                       testID="index-auth-login-tab"
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: !isSignup }}
+                      accessibilityLabel="Log In"
                       style={[styles.tab, !isSignup && styles.tabActive]}
                       onPress={() => {
                         setIsSignup(false);
@@ -194,6 +169,9 @@ export default function AuthScreen() {
                     </Pressable>
                     <Pressable
                       testID="index-auth-signup-tab"
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: isSignup }}
+                      accessibilityLabel="Sign Up"
                       style={[styles.tab, isSignup && styles.tabActive]}
                       onPress={() => {
                         setIsSignup(true);
@@ -208,184 +186,174 @@ export default function AuthScreen() {
                     {isSignup && (
                       <View style={styles.fieldGroup}>
                         <Text style={styles.inputLabel}>Full name</Text>
-                        <View style={[styles.inputWrapper, isNameFocused && styles.inputWrapperFocused]}>
-                          <Ionicons name="person-outline" size={20} color={isNameFocused ? AppTheme.color.primary : AppTheme.color.textMuted} />
-                          <TextInput
-                            placeholder="Full Name"
-                            placeholderTextColor={AppTheme.color.textSubtle}
-                            style={styles.input}
-                            value={fullName}
-                            onChangeText={setFullName}
-                            onFocus={() => setIsNameFocused(true)}
-                            onBlur={() => setIsNameFocused(false)}
-                          />
-                        </View>
+                        <TextInput
+                          placeholder="Full Name"
+                          placeholderTextColor={AppTheme.color.textSubtle}
+                        style={[styles.input, isNameFocused && styles.inputFocused, isNameFocused && webInputFocus]}
+                          value={fullName}
+                          onChangeText={setFullName}
+                          onFocus={() => setIsNameFocused(true)}
+                          onBlur={() => setIsNameFocused(false)}
+                          accessibilityLabel="Full name"
+                        />
                       </View>
                     )}
 
                     <View style={styles.fieldGroup}>
-                      <Text style={styles.inputLabel}>Email address</Text>
-                      <View style={[styles.inputWrapper, isEmailFocused && styles.inputWrapperFocused]}>
-                        <Ionicons name="mail-outline" size={20} color={isEmailFocused ? AppTheme.color.primary : AppTheme.color.textMuted} />
-                        <TextInput
-                          placeholder="Email Address"
-                          placeholderTextColor={AppTheme.color.textSubtle}
-                          keyboardType="email-address"
-                          autoCapitalize="none"
-                          style={styles.input}
-                          value={email}
-                          onChangeText={setEmail}
-                          onFocus={() => setIsEmailFocused(true)}
-                          onBlur={() => setIsEmailFocused(false)}
-                        />
-                      </View>
+                      <Text style={styles.inputLabel}>Email</Text>
+                      <TextInput
+                        placeholder="Email Address"
+                        placeholderTextColor={AppTheme.color.textSubtle}
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        autoComplete="email"
+                        style={[styles.input, isEmailFocused && styles.inputFocused, isEmailFocused && webInputFocus]}
+                        value={email}
+                        onChangeText={setEmail}
+                        onFocus={() => setIsEmailFocused(true)}
+                        onBlur={() => setIsEmailFocused(false)}
+                        accessibilityLabel="Email address"
+                      />
                     </View>
 
                     <View style={styles.fieldGroup}>
                       <Text style={styles.inputLabel}>Password</Text>
-                      <View style={[styles.inputWrapper, isPasswordFocused && styles.inputWrapperFocused]}>
-                        <Ionicons name="lock-closed-outline" size={20} color={isPasswordFocused ? AppTheme.color.primary : AppTheme.color.textMuted} />
-                        <TextInput
-                          placeholder="Password"
-                          placeholderTextColor={AppTheme.color.textSubtle}
-                          secureTextEntry
-                          style={styles.input}
-                          value={password}
-                          onChangeText={setPassword}
-                          onFocus={() => setIsPasswordFocused(true)}
-                          onBlur={() => setIsPasswordFocused(false)}
-                        />
-                      </View>
+                      <TextInput
+                        placeholder="Password"
+                        placeholderTextColor={AppTheme.color.textSubtle}
+                        secureTextEntry
+                        autoComplete="password"
+                        style={[styles.input, isPasswordFocused && styles.inputFocused, isPasswordFocused && webInputFocus]}
+                        value={password}
+                        onChangeText={setPassword}
+                        onFocus={() => setIsPasswordFocused(true)}
+                        onBlur={() => setIsPasswordFocused(false)}
+                        accessibilityLabel="Password"
+                      />
                     </View>
 
                     <ErrorMessage visible={!!error} message={error ?? undefined} />
 
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       onPress={() => {
                         setIsForgot(true);
                         setError(null);
                         setSuccessMsg(null);
                       }}
                       style={styles.forgotBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel="Forgot Password?"
                     >
                       <Text style={styles.forgotText}>Forgot Password?</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
                       testID="index-auth-submit"
-                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Continue"
+                      activeOpacity={0.85}
                       onPress={handleSubmit}
                       disabled={isSubmitting}
-                      style={styles.mainBtnContainer}
+                      style={styles.mainBtn}
                     >
-                      <LinearGradient
-                        colors={[AppTheme.color.primary, AppTheme.color.primaryDark]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={styles.mainBtn}
-                      >
-                        {isSubmitting ? (
-                          <ActivityIndicator color={AppTheme.color.textInverse} />
-                        ) : (
-                          <>
-                            <Text style={styles.mainBtnText}>
-                              {isSignup ? "Create Account" : "Sign In"}
-                            </Text>
-                            <Ionicons name="arrow-forward" size={18} color={AppTheme.color.textInverse} style={{ marginLeft: 6 }} />
-                          </>
-                        )}
-                      </LinearGradient>
+                      {isSubmitting ? (
+                        <ActivityIndicator color={AppTheme.color.textInverse} />
+                      ) : (
+                        <Text style={styles.mainBtnText}>Continue</Text>
+                      )}
                     </TouchableOpacity>
 
-                    <View style={styles.divider}>
-                      <View style={styles.line} />
-                      <Text style={styles.dividerText}>OR</Text>
-                      <View style={styles.line} />
-                    </View>
+                    <Text style={styles.orText}>or</Text>
 
-                    <View style={styles.socialRow}>
-                      <TouchableOpacity style={styles.socialBtn} onPress={() => handleSocialAuth("Google")}>
-                        <AntDesign name="google" size={22} color="#EA4335" />
+                    <View style={styles.socialColumn}>
+                      <TouchableOpacity
+                        style={styles.socialBtn}
+                        onPress={() => handleSocialAuth("Google")}
+                        accessibilityRole="button"
+                        accessibilityLabel="Continue with Google"
+                      >
+                        <Text style={styles.socialBtnText}>Continue with Google</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity style={styles.socialBtn} onPress={() => handleSocialAuth("Apple")}>
-                        <FontAwesome name="apple" size={24} color={AppTheme.color.text} />
+                      <TouchableOpacity
+                        style={styles.socialBtn}
+                        onPress={() => handleSocialAuth("Apple")}
+                        accessibilityRole="button"
+                        accessibilityLabel="Continue with Apple"
+                      >
+                        <Text style={styles.socialBtnText}>Continue with Apple</Text>
                       </TouchableOpacity>
                     </View>
                   </View>
                 </>
               ) : (
                 <View style={styles.form}>
-                  <Text style={styles.forgotHeaderTitle}>Reset Password</Text>
+                  <Text style={styles.forgotHeaderTitle}>Reset password</Text>
                   <Text style={styles.forgotSubtitle}>
-                    Enter your email address and we&apos;ll send you a token to
-                    reset your password.
+                    Enter your email and we&apos;ll send a reset token.
                   </Text>
-                  
+
                   <View style={styles.fieldGroup}>
-                    <Text style={styles.inputLabel}>Email address</Text>
-                    <View style={[styles.inputWrapper, isEmailFocused && styles.inputWrapperFocused]}>
-                      <Ionicons name="mail-outline" size={20} color={isEmailFocused ? AppTheme.color.primary : AppTheme.color.textMuted} />
-                      <TextInput
-                        placeholder="Email Address"
-                        placeholderTextColor={AppTheme.color.textSubtle}
-                        keyboardType="email-address"
-                        autoCapitalize="none"
-                        style={styles.input}
-                        value={email}
-                        onChangeText={setEmail}
-                        onFocus={() => setIsEmailFocused(true)}
-                        onBlur={() => setIsEmailFocused(false)}
-                      />
-                    </View>
+                    <Text style={styles.inputLabel}>Email</Text>
+                    <TextInput
+                      placeholder="Email Address"
+                      placeholderTextColor={AppTheme.color.textSubtle}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoComplete="email"
+                      style={[styles.input, isEmailFocused && styles.inputFocused, isEmailFocused && webInputFocus]}
+                      value={email}
+                      onChangeText={setEmail}
+                      onFocus={() => setIsEmailFocused(true)}
+                      onBlur={() => setIsEmailFocused(false)}
+                      accessibilityLabel="Email address"
+                    />
                   </View>
 
                   {successMsg && (
-                    <View style={styles.successContainer}>
-                      <Ionicons name="checkmark-circle" size={18} color={AppTheme.color.accent} />
-                      <Text style={styles.successText}>{successMsg}</Text>
-                    </View>
+                    <Text style={styles.successText}>{successMsg}</Text>
                   )}
 
                   <ErrorMessage visible={!!error} message={error ?? undefined} />
 
-                  <TouchableOpacity 
-                    activeOpacity={0.8} 
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Send Reset Link"
+                    activeOpacity={0.85}
                     onPress={handleSubmit}
                     disabled={isSubmitting}
-                    style={styles.mainBtnContainer}
+                    style={styles.mainBtn}
                   >
-                    <LinearGradient
-                      colors={[AppTheme.color.primary, AppTheme.color.primaryDark]}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={styles.mainBtn}
-                    >
-                      {isSubmitting ? (
-                        <ActivityIndicator color={AppTheme.color.textInverse} />
-                      ) : (
-                        <Text style={styles.mainBtnText}>Send Reset Link</Text>
-                      )}
-                    </LinearGradient>
+                    {isSubmitting ? (
+                      <ActivityIndicator color={AppTheme.color.textInverse} />
+                    ) : (
+                      <Text style={styles.mainBtnText}>Send Reset Link</Text>
+                    )}
                   </TouchableOpacity>
 
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     onPress={() => {
                       setIsForgot(false);
                       setError(null);
                       setSuccessMsg(null);
                     }}
                     style={styles.backBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Back to Login"
                   >
-                    <Ionicons name="arrow-back" size={16} color={AppTheme.color.textMuted} />
                     <Text style={styles.backBtnText}>Back to Login</Text>
                   </TouchableOpacity>
                 </View>
               )}
             </Animated.View>
-            
+
             <View style={styles.footer}>
               <Text style={styles.footerText}>Need help? </Text>
-              <TouchableOpacity accessibilityRole="link" onPress={handleContactSupport}>
+              <TouchableOpacity
+                accessibilityRole="link"
+                accessibilityLabel="Contact Support"
+                onPress={handleContactSupport}
+                style={styles.footerHit}
+              >
                 <Text style={styles.footerLink}>Contact Support</Text>
               </TouchableOpacity>
             </View>
@@ -406,240 +374,160 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 20,
+    paddingHorizontal: 24,
     paddingBottom: 40,
     alignItems: "center",
   },
   header: {
-    alignItems: "center",
+    alignItems: "flex-start",
     width: "100%",
     maxWidth: AppTheme.layout.maxFormWidth,
-    marginTop: 36,
-    marginBottom: 24,
-  },
-  logoContainer: {
-    position: "relative",
-    marginBottom: 16,
-  },
-  logo: {
-    width: 80,
-    height: 80,
-    zIndex: 2,
-  },
-  logoGlow: {
-    position: "absolute",
-    top: 5,
-    left: 5,
-    right: 5,
-    bottom: 5,
-    backgroundColor: AppTheme.color.primarySoft,
-    borderRadius: 40,
-    opacity: 1,
-    transform: [{ scale: 1.3 }],
+    marginTop: 48,
+    marginBottom: 36,
   },
   title: {
-    fontSize: 32,
-    fontWeight: "900",
-    color: AppTheme.color.text,
-    letterSpacing: 0,
-  },
-  cityText: {
-    color: AppTheme.color.primary,
+    ...AppTheme.type.displayTitle,
+    color: AppTheme.color.ink,
   },
   subtitle: {
-    fontSize: 15,
+    ...AppTheme.type.body,
     color: AppTheme.color.textMuted,
-    marginTop: 6,
-    fontWeight: "500",
-    textAlign: "center",
+    marginTop: 8,
   },
-  authCard: {
+  formPanel: {
     width: "100%",
     maxWidth: AppTheme.layout.maxFormWidth,
-    backgroundColor: AppTheme.color.surface,
-    borderRadius: AppTheme.radius.xl,
-    borderWidth: 1,
-    borderColor: AppTheme.color.border,
-    padding: 24,
-    ...platformShadow({
-      color: AppTheme.color.shadow,
-      offsetX: 0,
-      offsetY: 10,
-      opacity: 0.08,
-      blurRadius: 20,
-      elevation: 5,
-    }),
   },
-  tabContainer: {
+  tabRow: {
     flexDirection: "row",
-    backgroundColor: AppTheme.color.surfaceSubtle,
-    borderRadius: AppTheme.radius.md,
-    padding: 4,
-    marginBottom: 24,
-    position: "relative",
+    gap: 24,
+    marginBottom: 28,
   },
   tab: {
-    flex: 1,
     minHeight: AppTheme.layout.minTouchTarget,
-    alignItems: "center",
     justifyContent: "center",
-    zIndex: 1,
-    borderRadius: AppTheme.radius.sm,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
   },
   tabActive: {
-    backgroundColor: AppTheme.color.primary,
+    borderBottomColor: AppTheme.color.ink,
   },
   tabText: {
-    fontSize: 14,
-    fontWeight: "700",
+    ...AppTheme.type.cardTitle,
+    fontWeight: '500',
     color: AppTheme.color.textMuted,
   },
   tabTextActive: {
-    color: AppTheme.color.textInverse,
+    color: AppTheme.color.ink,
+    fontWeight: '600',
   },
   form: {
-    gap: 14,
+    gap: AppTheme.space.lg,
   },
   forgotHeaderTitle: {
-    fontSize: 24,
-    fontWeight: "800",
-    color: AppTheme.color.text,
-    marginBottom: 8,
+    ...AppTheme.type.screenTitle,
+    color: AppTheme.color.ink,
   },
   forgotSubtitle: {
-    fontSize: 14,
+    ...AppTheme.type.body,
     color: AppTheme.color.textMuted,
-    lineHeight: 20,
-    marginBottom: 12,
+    marginBottom: 4,
   },
   fieldGroup: {
-    gap: 8,
+    gap: AppTheme.space.sm,
   },
   inputLabel: {
+    ...AppTheme.type.label,
     color: AppTheme.color.text,
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  inputWrapper: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: AppTheme.color.surfaceSubtle,
-    borderRadius: AppTheme.radius.md,
-    borderWidth: 1,
-    borderColor: AppTheme.color.border,
-    paddingHorizontal: 16,
-    minHeight: 56,
-  },
-  inputWrapperFocused: {
-    borderColor: AppTheme.color.primary,
-    backgroundColor: AppTheme.color.surface,
   },
   input: {
-    flex: 1,
-    marginLeft: 12,
-    fontSize: 15,
+    minHeight: AppTheme.layout.inputHeight,
+    ...AppTheme.type.body,
     color: AppTheme.color.text,
-    fontWeight: "500",
+    backgroundColor: AppTheme.color.surface,
+    borderWidth: AppTheme.layout.hairline,
+    borderColor: AppTheme.color.border,
+    borderRadius: AppTheme.radius.md,
+    paddingHorizontal: AppTheme.space.lg,
+    paddingVertical: AppTheme.space.md,
+  },
+  inputFocused: {
+    borderColor: AppTheme.color.borderStrong,
   },
   forgotBtn: {
-    alignSelf: "flex-end",
-    marginTop: -2,
+    alignSelf: "flex-start",
+    minHeight: AppTheme.layout.minTouchTarget,
+    justifyContent: "center",
   },
   forgotText: {
-    color: AppTheme.color.primary,
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  mainBtnContainer: {
-    marginTop: 8,
-    borderRadius: AppTheme.radius.md,
-    overflow: "hidden",
+    ...AppTheme.type.body,
+    color: AppTheme.color.text,
+    fontWeight: "600",
   },
   mainBtn: {
-    height: 56,
-    flexDirection: "row",
+    marginTop: AppTheme.space.sm,
+    minHeight: AppTheme.layout.ctaHeight,
+    borderRadius: AppTheme.radius.md,
+    backgroundColor: AppTheme.color.ink,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: AppTheme.space.xl,
   },
   mainBtnText: {
-    color: AppTheme.color.surface,
-    fontSize: 16,
-    fontWeight: "800",
-    letterSpacing: 0,
+    ...AppTheme.type.button,
+    color: AppTheme.color.textInverse,
   },
   backBtn: {
-    flexDirection: "row",
+    minHeight: AppTheme.layout.minTouchTarget,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 12,
-    gap: 8,
   },
   backBtnText: {
+    ...AppTheme.type.body,
     color: AppTheme.color.textMuted,
-    fontSize: 14,
     fontWeight: "600",
-  },
-  successContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: AppTheme.color.accentSoft,
-    padding: 12,
-    borderRadius: 12,
-    gap: 10,
-    marginTop: 4,
   },
   successText: {
-    flex: 1,
+    ...AppTheme.type.body,
     color: AppTheme.color.accent,
-    fontSize: 13,
     fontWeight: "600",
-    lineHeight: 18,
   },
-  divider: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginVertical: 20,
-  },
-  line: {
-    flex: 1,
-    height: 1,
-    backgroundColor: AppTheme.color.border,
-  },
-  dividerText: {
-    marginHorizontal: 12,
-    fontSize: 11,
+  orText: {
+    ...AppTheme.type.caption,
+    textAlign: "center",
     color: AppTheme.color.textSubtle,
-    fontWeight: "800",
-    letterSpacing: 0,
+    marginTop: AppTheme.space.xs,
   },
-  socialRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 12,
+  socialColumn: {
+    gap: AppTheme.space.xs,
   },
   socialBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: AppTheme.radius.md,
-    backgroundColor: AppTheme.color.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: AppTheme.color.border,
+    minHeight: AppTheme.layout.minTouchTarget,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: "transparent",
+  },
+  socialBtnText: {
+    ...AppTheme.type.button,
+    color: AppTheme.color.text,
   },
   footer: {
-    marginTop: 24,
+    marginTop: AppTheme.space.xxxl,
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
   },
+  footerHit: {
+    minHeight: AppTheme.layout.minTouchTarget,
+    justifyContent: "center",
+  },
   footerText: {
+    ...AppTheme.type.meta,
     color: AppTheme.color.textMuted,
-    fontSize: 13,
-    fontWeight: "500",
   },
   footerLink: {
-    color: AppTheme.color.primary,
-    fontWeight: "700",
+    ...AppTheme.type.meta,
+    color: AppTheme.color.ink,
+    fontWeight: "600",
   },
 });

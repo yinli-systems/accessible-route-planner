@@ -3,12 +3,14 @@ import { Modal, StyleSheet, View, Text, TouchableOpacity, Pressable } from 'reac
 import { Ionicons } from '@expo/vector-icons';
 import { RouteFilters } from './MapTypes';
 import { AppTheme } from '@/constants/theme';
+import { routingProfileLabel } from '@/services/routingProfile';
 
 type FilterModalProps = {
   visible: boolean;
   routeFilters: RouteFilters;
   onClose: () => void;
   onToggleFilter: <K extends keyof RouteFilters>(key: K) => void;
+  onCycleRoutingProfile: () => void;
   onAdjustMinSafety: (delta: number) => void;
   onAdjustMaxSafety: (delta: number) => void;
   onApply: () => void;
@@ -20,6 +22,7 @@ export default function FilterModal({
   routeFilters,
   onClose,
   onToggleFilter,
+  onCycleRoutingProfile,
   onAdjustMinSafety,
   onAdjustMaxSafety,
   onApply,
@@ -28,7 +31,12 @@ export default function FilterModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.modalRoot}>
-        <Pressable style={styles.overlay} onPress={onClose} />
+            <Pressable
+              style={styles.overlay}
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close filters"
+            />
 
         <View style={styles.sheetWrapper}>
           <View style={styles.filterSheet}>
@@ -43,9 +51,29 @@ export default function FilterModal({
             <View style={styles.filterCard}>
               <Text style={styles.filterCardTitle}>Filter accessibility preferences</Text>
 
+              <TouchableOpacity
+                style={styles.profileRow}
+                onPress={onCycleRoutingProfile}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Cycle routing profile"
+                accessibilityHint="Changes walking, wheelchair, or stroller routing. This is not a sensory mode."
+              >
+                <View>
+                  <Text style={styles.profileRowLabel}>Routing profile</Text>
+                  <Text style={styles.profileRowValue}>
+                    {routingProfileLabel(routeFilters.routingProfile)}
+                  </Text>
+                </View>
+                <Ionicons name="swap-horizontal" size={18} color={AppTheme.color.textSubtle} />
+              </TouchableOpacity>
+
               {[
+                ['avoidStairs', 'Avoid stairs'],
                 ['avoidSteepHills', 'Avoid steep hills'],
-                ['wheelchairAccessible', 'Step-free / manual wheelchair routing'],
+                ['preferCurbRamps', 'Prefer curb ramps'],
+                ['preferSmoothSurface', 'Prefer smooth surface'],
+                ['wheelchairAccessible', 'Step-free / wheelchair routing'],
                 ['avoidReportedHazards', 'Avoid reported hazards'],
                 ['preferWellLitStreets', 'Well-lit streets'],
               ].map(([key, label]) => {
@@ -211,6 +239,25 @@ const styles = StyleSheet.create({
   filterCardTitle: {
     color: AppTheme.color.textSubtle,
     marginBottom: 14,
+    ...AppTheme.type.body,
+  },
+  profileRow: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 18,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: AppTheme.color.border,
+  },
+  profileRowLabel: {
+    color: AppTheme.color.textMuted,
+    ...AppTheme.type.label,
+  },
+  profileRowValue: {
+    marginTop: 2,
+    color: AppTheme.color.text,
     ...AppTheme.type.body,
   },
   checkboxRow: {

@@ -1,13 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import { usePathname } from 'expo-router';
 import MapLibreGL from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { DEFAULT_MAP_CENTER_LNG_LAT } from '../../constants/defaultMapRegion';
 import { platformShadow } from '../../constants/platformShadow';
 import { Hazard } from '../../models/spatial';
 import { API_BASE_URL } from '../../services/api';
+import {
+  HAZARD_TILE_MAX_ZOOM,
+  HAZARD_TILE_MIN_ZOOM,
+  buildHazardTileUrlTemplate,
+  isAccessCityTileUrl,
+  rewriteHazardTileRequest,
+  shouldLoadHazardVectorTiles,
+  shouldToastTileAjaxError,
+} from './hazardTiles';
 
-const TILE_URL = `${API_BASE_URL}/api/v1/tiles/{z}/{x}/{y}.pbf`;
 const EMPTY_ROUTE_DATA = { type: 'FeatureCollection', features: [] };
 const FALLBACK_ROUTE_PADDING = 0.0015;
 const FALLBACK_SVG_STYLE: React.CSSProperties = {
@@ -108,6 +118,9 @@ export default function WebMapView({
   onMapPress,
   showHazards = true
 }: MapViewProps) {
+  const pathname = usePathname();
+  const isFocused = useIsFocused();
+  const mapTabActive = shouldLoadHazardVectorTiles(pathname) && isFocused;
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibreGL.Map | null>(null);
   const markerObjects = useRef<Record<string, MapLibreGL.Marker>>({});
@@ -115,6 +128,8 @@ export default function WebMapView({
   const onMapPressRef = useRef(onMapPress);
   const onMarkerPressRef = useRef(onMarkerPress);
   const showHazardsRef = useRef(showHazards);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   const pendingRouteDataRef = useRef(routeGeoJSON ?? EMPTY_ROUTE_DATA);
   const hasCenteredRef = useRef(false);
   const [mapUnavailable, setMapUnavailable] = useState(false);
@@ -153,11 +168,15 @@ export default function WebMapView({
   }, [showHazards]);
 
   useEffect(() => {
-    if (map.current || !mapContainer.current || mapUnavailable) return;
+    if (!mapTabActive || map.current || !mapContainer.current || mapUnavailable) return;
 
     try {
       map.current = new MapLibreGL.Map({
         container: mapContainer.current,
+        center: initialCenterRef.current as [number, number],
+        zoom: 13,
+        minZoom: HAZARD_TILE_MIN_ZOOM,
+        transformRequest: (url) => rewriteHazardTileRequest(url, pathnameRef.current),
         style: {
           version: 8,
           sources: {
@@ -185,36 +204,57 @@ export default function WebMapView({
       return;
     }
 
+    map.current.on('error', (event) => {
+      const message = String(event?.error?.message || event?.error || '');
+      if (
+        !shouldToastTileAjaxError(pathnameRef.current, message)
+        || isAccessCityTileUrl(message)
+        || message.includes('AJAXError')
+      ) {
+        return;
+      }
+    });
+
+    const addHazardVectorSource = () => {
+      if (!map.current || !showHazardsRef.current || map.current.getSource('hazards')) {
+        return;
+      }
+      if (map.current.getZoom() < HAZARD_TILE_MIN_ZOOM) {
+        return;
+      }
+
+      map.current.addSource('hazards', {
+        type: 'vector',
+        tiles: [buildHazardTileUrlTemplate(API_BASE_URL)],
+        minzoom: HAZARD_TILE_MIN_ZOOM,
+        maxzoom: HAZARD_TILE_MAX_ZOOM,
+      });
+
+      map.current.addLayer({
+        id: 'hazard-layer',
+        type: 'circle',
+        source: 'hazards',
+        'source-layer': 'hazards',
+        paint: {
+          'circle-radius': 8,
+          'circle-color': '#EF4444',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#FFFFFF',
+          'circle-opacity': 0.8
+        }
+      });
+
+      map.current.on('click', 'hazard-layer', (e) => {
+        if (e.features && e.features.length > 0) {
+          // Internal vector hazards press handler if needed
+        }
+      });
+    };
+
     map.current.on('load', () => {
       if (!map.current) return;
 
-      // Add Vector Hazards with high visual quality
-      if (showHazardsRef.current) {
-        map.current.addSource('hazards', {
-          type: 'vector',
-          tiles: [TILE_URL]
-        });
-
-        map.current.addLayer({
-          id: 'hazard-layer',
-          type: 'circle',
-          source: 'hazards',
-          'source-layer': 'hazards',
-          paint: {
-            'circle-radius': 8,
-            'circle-color': '#EF4444',
-            'circle-stroke-width': 2,
-            'circle-stroke-color': '#FFFFFF',
-            'circle-opacity': 0.8
-          }
-        });
-
-        map.current.on('click', 'hazard-layer', (e) => {
-          if (e.features && e.features.length > 0) {
-            // Internal vector hazards press handler if needed
-          }
-        });
-      }
+      addHazardVectorSource();
 
       // Add Route Source
       map.current.addSource('route', {
@@ -238,14 +278,19 @@ export default function WebMapView({
       });
     });
 
+    map.current.on('zoomend', () => {
+      addHazardVectorSource();
+    });
+
     map.current.on('click', (e) => {
       onMapPressRef.current?.({ lng: e.lngLat.lng, lat: e.lngLat.lat });
     });
 
     return () => {
       map.current?.remove();
+      map.current = null;
     };
-  }, [mapUnavailable]);
+  }, [mapTabActive, mapUnavailable]);
 
   // Update Route
   useEffect(() => {
@@ -315,6 +360,10 @@ export default function WebMapView({
       map.current.easeTo({ center: centerCoordinate as [number, number], duration: 250 });
     }
   }, [centerCoordinate]);
+
+  if (!mapTabActive) {
+    return <View style={styles.container} />;
+  }
 
   if (mapUnavailable) {
     return (

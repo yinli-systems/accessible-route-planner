@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import AuthScreen from '@/app/index';
 import { createAuthWrapper } from '../testUtils';
 import { authService } from '@/services/auth.service';
+import * as hazardTiles from '@/components/MapView/hazardTiles';
 
 jest.mock('@/hooks/use-form-animation', () => ({
   useFormAnimation: () => ({
@@ -96,5 +97,12 @@ describe('AuthScreen (index)', () => {
         'mailto:support@accesscity.app?subject=AccessCity%20support',
       );
     });
+  });
+
+  it('does not invoke the tile URL builder on the landing route', () => {
+    const spy = jest.spyOn(hazardTiles, 'buildHazardTileUrlTemplate');
+    renderAuth();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

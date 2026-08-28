@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "accesscity-london-rampnet-review-queue.v1",
+  "status": "blocked_no_token",
+  "f1": null,
+  "n": 0,
+  "protocol": "https://github.com/ProjectSidewalk/RampNet/blob/main/docs/adding_a_benchmark_city.md",
+  "reviewResolution": "4096x2048",
+  "missScanRequired": true,
+  "forRouteDecision": false,
+  "threshold": {
+    "paper": 0.55,
+    "deployment": 0.3,
+    "default": 0.3,
+    "reviewDetections": 0.55,
+    "proposalMining": 0.3
+  },
+  "groups": {
+    "top": [],
+    "random": [],
+    "empty": []
+  },
+  "recordsPath": "/Users/alice/Documents/Codex/2026-08-07/qu/work/accessible-route-planner/data/uk-eval/london-rampnet-records.jsonl",
+  "verdictsPath": "/Users/alice/Documents/Codex/2026-08-07/qu/work/accessible-route-planner/data/uk-eval/london-rampnet-verdicts.json",
+  "note": "Human verdicts are required before UK F1. city_shift 0.7927 is NYC/Portland/Bend OOD gold, not this sample.",
+  "detectError": "no_token",
+  "detectionsReady": false,
+  "nDetections055": 0,
+  "nDetections030": 0
+}

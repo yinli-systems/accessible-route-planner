@@ -91,6 +91,7 @@ public sealed class RouteGraphProfileQualityTests
 
         Assert.True(finalized.QualityGatePassed);
         Assert.Empty(finalized.QualityGateWarnings);
+        Assert.Equal(0, finalized.AccessibilityConstraintViolationCount);
         Assert.Equal(64_000, finalized.MaxRedisPayloadBytes);
         Assert.Equal(2, finalized.MaxSourceShardCountPerRoute);
     }

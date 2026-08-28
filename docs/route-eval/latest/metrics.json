@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "accesscity-route-eval.v1",
+  "generatedAtUtc": "2026-08-28T00:00:00Z",
+  "generator": "lab-evals-smoke",
+  "smoke": {
+    "n": 9,
+    "violating": 0,
+    "edgeTagViolationRate": 0,
+    "status": "run",
+    "note": "OSM fixture smoke. Violations are graph edge tags (stairs, barrier, kerb, width), not instruction copy."
+  },
+  "holdoutLabeled": {
+    "n": 3,
+    "violating": 0,
+    "edgeTagViolationRate": 0,
+    "status": "not_run_on_fixture",
+    "note": "Labeled city/holdout ODs that do not snap to the checked-in fixtures. Not executed in lab-evals."
+  },
+  "byFixtureProfile": [
+    {
+      "fixture": "stairs-vs-footway.osm",
+      "profile": "manual-wheelchair",
+      "n": 3,
+      "violating": 0,
+      "edgeTagViolationRate": 0,
+      "sampleViolations": []
+    },
+    {
+      "fixture": "stairs-vs-footway.osm",
+      "profile": "power-wheelchair",
+      "n": 1,
+      "violating": 0,
+      "edgeTagViolationRate": 0,
+      "sampleViolations": []
+    },
+    {
+      "fixture": "stairs-vs-footway.osm",
+      "profile": "standard",
+      "n": 2,
+      "violating": 0,
+      "edgeTagViolationRate": 0,
+      "sampleViolations": []
+    },
+    {
+      "fixture": "stairs-vs-footway.osm",
+      "profile": "stroller",
+      "n": 1,
+      "violating": 0,
+      "edgeTagViolationRate": 0,
+      "sampleViolations": []
+    },
+    {
+      "fixture": "test-network.osm",
+      "profile": "standard",
+      "n": 2,
+      "violating": 0,
+      "edgeTagViolationRate": 0,
+      "sampleViolations": []
+    }
+  ],
+  "vision": {
+    "ukShift": {
+      "region": "UK",
+      "status": "missing",
+      "f1": null,
+      "note": "RampNet/Hugging Face UK-shift evaluation was not run. Do not invent F1."
+    }
+  }
+}

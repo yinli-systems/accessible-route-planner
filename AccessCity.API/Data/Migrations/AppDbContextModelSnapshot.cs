@@ -390,6 +390,88 @@ namespace AccessCity.API.Data.Migrations
                     b.ToTable("accessibility_verification_submissions", (string)null);
                 });
 
+            modelBuilder.Entity("AccessCity.API.Models.RouteEdgeOverlay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Access")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("AppliedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("FromNodeId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool?>("HasBarrier")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("HasCurbRamp")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("HasStairs")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool?>("HasTactilePaving")
+                        .HasColumnType("boolean");
+
+                    b.Property<double?>("KerbHeight")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<JsonDocument>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<long>("RouteEdgeId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Smoothness")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<Guid?>("SubmissionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SurfaceType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<long>("ToNodeId")
+                        .HasColumnType("bigint");
+
+                    b.Property<double?>("WidthMetres")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AppliedAtUtc")
+                        .HasDatabaseName("IX_route_edge_overlays_applied_at");
+
+                    b.HasIndex("RouteEdgeId")
+                        .HasDatabaseName("IX_route_edge_overlays_route_edge_id");
+
+                    b.HasIndex("SubmissionId");
+
+                    b.HasIndex("FromNodeId", "ToNodeId")
+                        .HasDatabaseName("IX_route_edge_overlays_from_to");
+
+                    b.ToTable("route_edge_overlays", (string)null);
+                });
+
             modelBuilder.Entity("AccessCity.API.Models.RouteEdge", b =>
                 {
                     b.Property<long>("Id")
@@ -620,6 +702,16 @@ namespace AccessCity.API.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("InfrastructureAsset");
+                });
+
+            modelBuilder.Entity("AccessCity.API.Models.RouteEdgeOverlay", b =>
+                {
+                    b.HasOne("AccessCity.API.Models.AccessibilityVerificationSubmission", "Submission")
+                        .WithMany()
+                        .HasForeignKey("SubmissionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Submission");
                 });
 
             modelBuilder.Entity("AccessCity.API.Models.RouteEdge", b =>

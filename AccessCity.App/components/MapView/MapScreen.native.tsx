@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import MapView from 'react-native-maps';
-import { StyleSheet, View, Text, TouchableOpacity, Alert } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Alert, AccessibilityInfo } from 'react-native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useGlobalSearchParams } from 'expo-router';
@@ -34,6 +34,24 @@ import {
 } from '../../services/routing.service';
 import { spatialService, type PointOfInterest } from '../../services/spatial.service';
 import { aiAssistService } from '../../services/aiAssist.service';
+import { DEFAULT_ACCESSIBILITY_PREFERENCES } from '../../services/account.service';
+import {
+  applyRoutingProfile,
+  buildRouteRequestOptions,
+  loadAccessibilityPreferences,
+  nextRoutingProfile,
+  routeFiltersFromAccessibility,
+  syncWheelchairFilter,
+} from '../../services/routingProfile';
+import { playNavHaptic } from '../../services/assistHaptics';
+import {
+  classifyTurn,
+  landmarkStyleInstruction,
+  nearestLandmarkTitle,
+  streetNameFromInstruction,
+} from '../../services/assistGuidance';
+import { clearAssistNav, publishAssistNav } from '../../services/assistSession';
+import { loadSensoryMode, shouldSpeak, type SensoryMode } from '../../services/sensoryMode';
 
 import {
   Coordinate,
@@ -41,35 +59,6 @@ import {
   Hazard,
   RouteFilters,
 } from './MapTypes';
-
-/**
- * Maps UI `RouteFilters` to `RouteRequest` fields on the API
- * (`preferences`, `profile`, `safetyWeight` — see AccessCity.API.Models.RouteRequest).
- */
-function buildRouteRequestOptions(routeFilters: RouteFilters): {
-  profile: string;
-  preferences: string[];
-  safetyWeight: number;
-} {
-  const preferences: string[] = [];
-
-  if (routeFilters.avoidSteepHills) {
-    preferences.push('avoid-steep-hills');
-  }
-  if (routeFilters.avoidReportedHazards) {
-    preferences.push('avoid-reported-hazards');
-  }
-  if (routeFilters.preferWellLitStreets) {
-    preferences.push('low-light-penalty');
-  }
-
-  const profile = routeFilters.wheelchairAccessible ? 'manual-wheelchair' : 'standard';
-
-  const mid = (routeFilters.minSafetyScore + routeFilters.maxSafetyScore) / 2;
-  const safetyWeight = Math.min(1, Math.max(0, mid / 100));
-
-  return { profile, preferences, safetyWeight };
-}
 
 async function fetchHazardsApi() {
   try {
@@ -101,6 +90,10 @@ export default function MapScreen() {
   const routeCoordinatesRef = useRef<Coordinate[]>([]);
   const isReroutingRef = useRef(false);
   const destinationRef = useRef<Coordinate | null>(null);
+  const sensoryModeRef = useRef<SensoryMode>('standard');
+  const contextPointsRef = useRef<ContextMapPoint[]>([]);
+  const destinationTextRef = useRef('');
+  const distanceRef = useRef('');
   const { openReportModal } = useGlobalSearchParams<{ openReportModal?: string }>();
 
   const [currentLocation, setCurrentLocation] = useState<Coordinate | null>(null);
@@ -109,6 +102,8 @@ export default function MapScreen() {
   const [searchSuggestions, setSearchSuggestions] = useState<AutocompleteSuggestion[]>([]);
   const [routeCoordinates, setRouteCoordinates] = useState<Coordinate[]>([]);
   const [routeSteps, setRouteSteps] = useState<VoiceStep[]>([]);
+  const [currentInstruction, setCurrentInstruction] = useState('');
+  const [sensoryMode, setSensoryMode] = useState<SensoryMode>('standard');
   const [travelTime, setTravelTime] = useState('');
   const [distance, setDistance] = useState('');
   const [safetyScore, setSafetyScore] = useState('');
@@ -121,15 +116,14 @@ export default function MapScreen() {
   const [mapRiskSummary, setMapRiskSummary] = useState<string | null>(null);
 
   const [filterModalVisible, setFilterModalVisible] = useState(false);
+  const filtersTouchedRef = useRef(false);
+  const accountFiltersRef = useRef<RouteFilters>(
+    routeFiltersFromAccessibility(DEFAULT_ACCESSIBILITY_PREFERENCES)
+  );
 
-  const [routeFilters, setRouteFilters] = useState<RouteFilters>({
-    avoidSteepHills: false,
-    wheelchairAccessible: false,
-    avoidReportedHazards: false,
-    preferWellLitStreets: false,
-    minSafetyScore: 0,
-    maxSafetyScore: 100,
-  });
+  const [routeFilters, setRouteFilters] = useState<RouteFilters>(
+    routeFiltersFromAccessibility(DEFAULT_ACCESSIBILITY_PREFERENCES)
+  );
 
   const [selectedHazard, setSelectedHazard] = useState<Hazard | null>(null);
   const [hazardPreviewVisible, setHazardPreviewVisible] = useState(false);
@@ -154,6 +148,43 @@ export default function MapScreen() {
   useEffect(() => {
     destinationRef.current = destination;
   }, [destination]);
+
+  useEffect(() => {
+    sensoryModeRef.current = sensoryMode;
+  }, [sensoryMode]);
+
+  useEffect(() => {
+    contextPointsRef.current = contextPoints;
+  }, [contextPoints]);
+
+  useEffect(() => {
+    destinationTextRef.current = destinationText;
+  }, [destinationText]);
+
+  useEffect(() => {
+    distanceRef.current = distance;
+  }, [distance]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function hydrateRouteFiltersFromAccount() {
+      const prefs = await loadAccessibilityPreferences();
+      if (cancelled || filtersTouchedRef.current) return;
+      const nextFilters = routeFiltersFromAccessibility(prefs);
+      accountFiltersRef.current = nextFilters;
+      setRouteFilters(nextFilters);
+    }
+
+    void hydrateRouteFiltersFromAccount();
+    void loadSensoryMode().then((next) => {
+      if (!cancelled) setSensoryMode(next);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!openReportModal) return;
@@ -469,6 +500,8 @@ export default function MapScreen() {
     setDestination(null);
     setRouteCoordinates([]);
     setRouteSteps([]);
+    setCurrentInstruction('');
+    clearAssistNav();
     setTravelTime('');
     setDistance('');
     setSafetyScore('');
@@ -614,12 +647,35 @@ export default function MapScreen() {
                 { duration: 700 }
               );
 
-              runVoiceGuidance(
+              const spoken = runVoiceGuidance(
                 newCoordinate.latitude,
                 newCoordinate.longitude,
                 routeStepsRef.current,
-                lastSpokenStepRef
+                lastSpokenStepRef,
+                { silent: !shouldSpeak(sensoryModeRef.current) }
               );
+              if (spoken) {
+                const landmark = nearestLandmarkTitle(
+                  newCoordinate.latitude,
+                  newCoordinate.longitude,
+                  contextPointsRef.current
+                );
+                const instruction = landmarkStyleInstruction(spoken.instruction, landmark);
+                setCurrentInstruction(instruction);
+                AccessibilityInfo.announceForAccessibility(instruction);
+                const turn = classifyTurn(instruction);
+                void playNavHaptic(turn);
+                publishAssistNav({
+                  active: true,
+                  destination: destinationTextRef.current || 'Selected destination',
+                  instruction,
+                  streetName: streetNameFromInstruction(instruction),
+                  distanceLabel: distanceRef.current || '',
+                  turn,
+                  stepIndex: lastSpokenStepRef.current,
+                  stepCount: routeStepsRef.current.length,
+                });
+              }
 
               void maybeReroute(newCoordinate);
             }
@@ -883,7 +939,12 @@ export default function MapScreen() {
       }
 
       const apiSteps = stepsFromApi(data?.steps);
-      setRouteSteps(apiSteps.length > 0 ? apiSteps : stepsFromCoordinates(coords));
+      const nextSteps = apiSteps.length > 0 ? apiSteps : stepsFromCoordinates(coords);
+      setRouteSteps(nextSteps);
+      routeStepsRef.current = nextSteps;
+      if (nextSteps[0]?.instruction) {
+        setCurrentInstruction(nextSteps[0].instruction);
+      }
       setRouteCoordinates(coords);
 
       const distanceValue = Number(
@@ -965,6 +1026,28 @@ export default function MapScreen() {
     navigationModeRef.current = true;
     lastSpokenStepRef.current = -1;
 
+    const first = routeStepsRef.current[0] ?? stepsFromCoordinates(routeCoordinatesRef.current)[0];
+    if (first) {
+      const landmark = nearestLandmarkTitle(
+        currentLocation.latitude,
+        currentLocation.longitude,
+        contextPointsRef.current
+      );
+      const instruction = landmarkStyleInstruction(first.instruction, landmark);
+      setCurrentInstruction(instruction);
+      publishAssistNav({
+        active: true,
+        destination: destinationText || 'Selected destination',
+        instruction,
+        streetName: streetNameFromInstruction(instruction),
+        distanceLabel: distance || '',
+        turn: classifyTurn(instruction),
+        stepIndex: 0,
+        stepCount: routeStepsRef.current.length,
+      });
+      void playNavHaptic(classifyTurn(instruction));
+    }
+
     const nextHeading = getNavigationHeading(currentLocation);
 
     mapRef.current?.animateCamera(
@@ -985,6 +1068,8 @@ export default function MapScreen() {
     setRouteInfoVisible(false);
     stopVoiceGuidance();
     lastSpokenStepRef.current = -1;
+    setCurrentInstruction('');
+    clearAssistNav();
 
     if (currentLocation) {
       mapRef.current?.animateCamera(
@@ -1001,7 +1086,11 @@ export default function MapScreen() {
   }
 
   function toggleFilter<K extends keyof RouteFilters>(key: K) {
+    filtersTouchedRef.current = true;
     setRouteFilters((prev) => {
+      if (key === 'wheelchairAccessible') {
+        return syncWheelchairFilter(prev, !prev.wheelchairAccessible);
+      }
       if (typeof prev[key] !== 'boolean') return prev;
       return {
         ...prev,
@@ -1010,7 +1099,13 @@ export default function MapScreen() {
     });
   }
 
+  function cycleRoutingProfile() {
+    filtersTouchedRef.current = true;
+    setRouteFilters((prev) => applyRoutingProfile(prev, nextRoutingProfile(prev.routingProfile)));
+  }
+
   function adjustMinSafety(delta: number) {
+    filtersTouchedRef.current = true;
     setRouteFilters((prev) => {
       const newMin = Math.max(
         0,
@@ -1025,6 +1120,7 @@ export default function MapScreen() {
   }
 
   function adjustMaxSafety(delta: number) {
+    filtersTouchedRef.current = true;
     setRouteFilters((prev) => {
       const newMax = Math.min(
         100,
@@ -1039,14 +1135,7 @@ export default function MapScreen() {
   }
 
   function handleResetFilters() {
-    setRouteFilters({
-      avoidSteepHills: false,
-      wheelchairAccessible: false,
-      avoidReportedHazards: false,
-      preferWellLitStreets: false,
-      minSafetyScore: 0,
-      maxSafetyScore: 100,
-    });
+    setRouteFilters(accountFiltersRef.current);
   }
 
   async function handleApplyFilters() {
@@ -1068,6 +1157,8 @@ export default function MapScreen() {
     setRouteInfoVisible(false);
     setRouteCoordinates([]);
     setRouteSteps([]);
+    setCurrentInstruction('');
+    clearAssistNav();
     setTravelTime('');
     setDistance('');
     setSafetyScore('');
@@ -1127,6 +1218,7 @@ export default function MapScreen() {
   function handleAvoidSelectedHazardRoute() {
     if (!selectedHazard) return;
 
+    filtersTouchedRef.current = true;
     setRouteFilters((current) => ({
       ...current,
       avoidReportedHazards: true,
@@ -1196,6 +1288,9 @@ export default function MapScreen() {
           <TouchableOpacity
             style={styles.filterButton}
             onPress={() => setFilterModalVisible(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Filter"
+            accessibilityHint="Opens walking and wheelchair route filters. Sensory mode is on Assist."
           >
             <Ionicons name="options-outline" size={20} color="#FFFFFF" />
           </TouchableOpacity>
@@ -1207,6 +1302,8 @@ export default function MapScreen() {
           styles.locateButton,
           navigationMode && styles.locateButtonNavigationMode,
         ]}
+        accessibilityRole="button"
+        accessibilityLabel="Locate me"
         onPress={() => {
           if (!currentLocation) {
             Alert.alert('Location unavailable', 'Current location is not ready yet.');
@@ -1248,15 +1345,21 @@ export default function MapScreen() {
       </TouchableOpacity>
 
       {navigationMode && (
-        <View style={styles.navigationBanner}>
+        <View
+          style={styles.navigationBanner}
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={currentInstruction || destinationText || 'Navigation active'}
+        >
           <View style={styles.navigationInstructionIcon}>
             <Ionicons name="arrow-up-outline" size={34} color="#FFFFFF" />
           </View>
 
           <View style={styles.navigationTextContainer}>
-            <Text style={styles.navigationSmallText}>towards</Text>
-            <Text style={styles.navigationLargeText} numberOfLines={2}>
-              {destinationText || 'Selected destination'}
+            <Text style={styles.navigationSmallText}>
+              {currentInstruction ? 'Next' : 'towards'}
+            </Text>
+            <Text style={styles.navigationLargeText} numberOfLines={3}>
+              {currentInstruction || destinationText || 'Selected destination'}
             </Text>
           </View>
 
@@ -1276,6 +1379,8 @@ export default function MapScreen() {
             optionCount={routeOptionCount}
             warnings={routeWarnings}
             explanation={routeExplanation}
+            routingProfile={routeFilters.routingProfile}
+            wheelchairAccessible={routeFilters.wheelchairAccessible}
             onPressRoute={handleStartRoute}
             onStartNavigation={handleStartNavigation}
           />
@@ -1301,6 +1406,8 @@ export default function MapScreen() {
           <TouchableOpacity
             style={styles.navigationExitButton}
             onPress={handleExitNavigation}
+            accessibilityRole="button"
+            accessibilityLabel="Exit navigation"
           >
             <Text style={styles.navigationExitButtonText}>Exit</Text>
           </TouchableOpacity>
@@ -1312,6 +1419,7 @@ export default function MapScreen() {
         routeFilters={routeFilters}
         onClose={() => setFilterModalVisible(false)}
         onToggleFilter={toggleFilter}
+        onCycleRoutingProfile={cycleRoutingProfile}
         onAdjustMinSafety={adjustMinSafety}
         onAdjustMaxSafety={adjustMaxSafety}
         onReset={handleResetFilters}
@@ -1517,6 +1625,8 @@ const styles = StyleSheet.create({
   navigationExitButton: {
     backgroundColor: '#F1F5F9',
     paddingHorizontal: 24,
+    minHeight: 48,
+    justifyContent: 'center',
     paddingVertical: 14,
     borderRadius: 30,
     marginLeft: 16,

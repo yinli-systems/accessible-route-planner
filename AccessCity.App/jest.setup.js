@@ -30,7 +30,16 @@ jest.mock('@expo/vector-icons', () => {
 
 jest.mock('expo-haptics', () => ({
   notificationAsync: jest.fn(() => Promise.resolve()),
-  NotificationFeedbackType: { Error: 1 },
+  impactAsync: jest.fn(() => Promise.resolve()),
+  NotificationFeedbackType: { Error: 1, Success: 2, Warning: 3 },
+  ImpactFeedbackStyle: { Light: 1, Medium: 2, Heavy: 3 },
+}));
+
+jest.mock('expo-speech', () => ({
+  stop: jest.fn(),
+  speak: jest.fn((_text, options) => {
+    options?.onDone?.();
+  }),
 }));
 
 jest.mock('expo-router', () => ({
@@ -48,6 +57,7 @@ jest.mock('expo-router', () => ({
     back: jest.fn(),
   }),
   useLocalSearchParams: () => ({}),
+  usePathname: jest.fn(() => '/'),
   useFocusEffect: (callback) => {
     const React = require('react');
     React.useLayoutEffect(() => {
@@ -89,6 +99,7 @@ jest.mock('@react-navigation/native', () => {
       navigate: jest.fn(),
       goBack: jest.fn(),
     }),
+    useIsFocused: jest.fn(() => true),
     NavigationContainer: ({ children }) => children,
   };
 });
@@ -98,4 +109,12 @@ jest.mock('expo-location', () => ({
   getCurrentPositionAsync: jest.fn(() =>
     Promise.resolve({ coords: { latitude: 52.48, longitude: -1.89 } }),
   ),
+}));
+
+jest.mock('expo-image-picker', () => ({
+  MediaTypeOptions: { Images: 'Images' },
+  requestCameraPermissionsAsync: jest.fn(() => Promise.resolve({ status: 'granted' })),
+  requestMediaLibraryPermissionsAsync: jest.fn(() => Promise.resolve({ granted: true, status: 'granted' })),
+  launchCameraAsync: jest.fn(() => Promise.resolve({ canceled: true, assets: [] })),
+  launchImageLibraryAsync: jest.fn(() => Promise.resolve({ canceled: true, assets: [] })),
 }));

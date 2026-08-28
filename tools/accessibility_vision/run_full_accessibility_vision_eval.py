@@ -82,6 +82,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--skip-classifier", action="store_true")
     parser.add_argument("--skip-rampnet", action="store_true")
     parser.add_argument("--skip-latency", action="store_true")
+    parser.add_argument(
+        "--uk-shift-json",
+        type=Path,
+        default=ROOT.parent.parent / "docs" / "vision-evaluation" / "latest" / "uk_shift.json",
+        help="Existing city-shift / UK-shift artifact from eval_uk_shift.py.",
+    )
+    parser.add_argument(
+        "--run-uk-shift",
+        action="store_true",
+        help="Run tools/accessibility_vision/eval_uk_shift.py before assembling the report.",
+    )
+    parser.add_argument("--skip-uk-shift", action="store_true")
     parser.add_argument("--min-holdout-macro-f1", type=float, default=0.70)
     parser.add_argument("--max-holdout-macro-ece", type=float, default=0.12)
     parser.add_argument(
@@ -537,6 +549,89 @@ def summarize_city_table(metrics: dict[str, Any] | None) -> list[dict[str, Any]]
     return sorted(rows, key=lambda row: (row.get("macroF1") is None, row.get("macroF1") or 0.0))
 
 
+UK_SHIFT_CITIES = {
+    "uk",
+    "united kingdom",
+    "gb",
+    "great britain",
+    "london",
+    "birmingham",
+    "manchester",
+}
+
+
+def uk_shift_gap_row(city_rows: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """UK-shift F1 is missing unless a real UK/GB city slice was measured. Never invent F1."""
+    for row in city_rows or []:
+        city = str(row.get("city") or "").strip().lower()
+        if city in UK_SHIFT_CITIES and row.get("macroF1") is not None:
+            return {
+                "region": "UK",
+                "status": "measured",
+                "f1": row.get("macroF1"),
+                "note": "UK/GB city slice from exported metadata; not a national holdout.",
+            }
+    return {
+        "region": "UK",
+        "status": "missing",
+        "f1": None,
+        "note": "RampNet/Hugging Face UK-shift evaluation was not run. Do not invent F1.",
+    }
+
+
+def run_uk_shift_eval(args: argparse.Namespace, output_dir: Path) -> StepResult:
+    if args.skip_uk_shift:
+        return StepResult("uk_city_shift", "skipped", "Disabled by --skip-uk-shift.")
+    if not args.run_uk_shift:
+        path = args.uk_shift_json
+        if path and path.exists():
+            return StepResult(
+                "uk_city_shift",
+                "passed",
+                "Using existing eval_uk_shift.py artifact; pass --run-uk-shift to recompute.",
+                output_path=str(path),
+            )
+        return StepResult(
+            "uk_city_shift",
+            "skipped",
+            "No --run-uk-shift and no existing --uk-shift-json artifact.",
+        )
+    command = [
+        sys.executable,
+        str(ROOT / "eval_uk_shift.py"),
+        "--output",
+        str(args.uk_shift_json),
+    ]
+    result = run_command("uk_city_shift", command, output_dir / "logs")
+    result.output_path = str(args.uk_shift_json) if args.uk_shift_json.exists() else None
+    return result
+
+
+def resolve_domain_shift(
+    args: argparse.Namespace,
+    city_rows: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    """Prefer the dedicated RampNet city/UK-shift artifact over the classifier gap row."""
+    path = args.uk_shift_json
+    artifact = read_json(path) if path else None
+    if artifact and isinstance(artifact.get("cityShift"), dict) and artifact["cityShift"].get("f1") is not None:
+        uk = artifact.get("ukShift") or uk_shift_gap_row(city_rows)
+        return {
+            "ukShift": uk,
+            "cityShift": artifact.get("cityShift"),
+            "sourcePath": str(path),
+            "smokeVsReal": artifact.get("smokeVsReal"),
+            "generatedAtUtc": artifact.get("generatedAtUtc"),
+        }
+    return {
+        "ukShift": uk_shift_gap_row(city_rows),
+        "cityShift": None,
+        "sourcePath": str(path) if path else None,
+        "smokeVsReal": None,
+        "generatedAtUtc": None,
+    }
+
+
 def summarize_weak_slice_table(city_rows: list[dict[str, Any]], threshold: float) -> list[dict[str, Any]]:
     weak: list[dict[str, Any]] = []
     for row in city_rows:
@@ -576,6 +671,7 @@ def write_markdown_report(
     classifier_metrics: dict[str, Any] | None,
     rampnet_metrics: dict[str, Any] | None,
     latency_metrics: dict[str, Any] | None,
+    domain_shift: dict[str, Any] | None = None,
 ) -> None:
     task_rows = summarize_task_table(classifier_metrics)
     city_rows = summarize_city_table(classifier_metrics)
@@ -650,6 +746,45 @@ def write_markdown_report(
     else:
         lines.append("No city/domain slices were emitted. Export metadata must include source city or city-prefixed source paths.")
 
+    domain_shift = domain_shift or {
+        "ukShift": uk_shift_gap_row(city_rows),
+        "cityShift": None,
+    }
+    city_shift = domain_shift.get("cityShift") if isinstance(domain_shift, dict) else None
+    if isinstance(city_shift, dict) and city_shift.get("f1") is not None:
+        worst = city_shift.get("worstSlice") or {}
+        lines.extend(
+            [
+                "",
+                "## City shift (RampNet OOD, not UK)",
+                "",
+                f"- Status: `{city_shift.get('status')}`",
+                f"- Smoke vs real: `{city_shift.get('smokeVsReal') or domain_shift.get('smokeVsReal')}`",
+                f"- Train domains: `{', '.join(city_shift.get('trainDomains') or [])}`",
+                f"- Test domains: `{', '.join(city_shift.get('testDomains') or [])}`",
+                f"- n: `{markdown_metric(city_shift.get('n'))}`",
+                f"- F1: `{markdown_metric(city_shift.get('f1'))}`",
+                f"- Precision: `{markdown_metric(city_shift.get('precision'))}`",
+                f"- Recall: `{markdown_metric(city_shift.get('recall'))}`",
+                f"- ECE: `{markdown_metric(city_shift.get('ece'))}`",
+                f"- Worst slice: `{worst.get('city')}` F1 `{markdown_metric(worst.get('f1'))}`",
+            ]
+        )
+    uk_shift = domain_shift.get("ukShift") or uk_shift_gap_row(city_rows)
+    uk_note = uk_shift.get("note") or uk_shift.get("reason") or ""
+    lines.extend(
+        [
+            "",
+            "## UK shift",
+            "",
+            f"- Region: `{uk_shift.get('region', 'UK')}`",
+            f"- Status: `{uk_shift.get('status')}`",
+            f"- n: `{markdown_metric(uk_shift.get('n'))}`",
+            f"- F1: `{markdown_metric(uk_shift.get('f1'))}`",
+            f"- Note: {uk_note}",
+        ]
+    )
+
     lines.extend(["", "## Weak Slice Watchlist", ""])
     if weak_slice_rows:
         lines.extend(
@@ -722,18 +857,21 @@ def main() -> int:
     args.dataset_root = args.dataset_root.resolve() if args.dataset_root else None
     args.checkpoints = [path.resolve() for path in args.checkpoints]
     args.latency_image = args.latency_image.resolve() if args.latency_image else None
+    args.uk_shift_json = args.uk_shift_json.resolve() if args.uk_shift_json else None
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     steps = [
         run_classifier_eval(args, args.output_dir),
         run_rampnet_eval(args, args.output_dir),
         run_latency_eval(args, args.output_dir),
+        run_uk_shift_eval(args, args.output_dir),
     ]
 
     classifier_metrics = load_classifier_metrics(steps[0])
     rampnet_metrics = load_rampnet_metrics(steps[1])
     latency_metrics = load_latency_metrics(steps[2])
     gates = build_gates(args, steps, classifier_metrics, rampnet_metrics, latency_metrics)
+    domain_shift = resolve_domain_shift(args, summarize_city_table(classifier_metrics))
 
     report = {
         "schemaVersion": "accesscity-accessibility-vision-eval.v1",
@@ -757,6 +895,7 @@ def main() -> int:
         "gates": gates,
         "classifierTaskMetrics": summarize_task_table(classifier_metrics),
         "classifierCityMetrics": summarize_city_table(classifier_metrics),
+        "domainShift": domain_shift,
         "classifierWeakSliceWatchlist": summarize_weak_slice_table(
             summarize_city_table(classifier_metrics),
             args.weak_slice_f1_threshold,
@@ -785,7 +924,16 @@ def main() -> int:
     full_json = args.output_dir / "full_evaluation.json"
     full_md = args.output_dir / "full_evaluation.md"
     write_json(full_json, report)
-    write_markdown_report(full_md, args, steps, gates, classifier_metrics, rampnet_metrics, latency_metrics)
+    write_markdown_report(
+        full_md,
+        args,
+        steps,
+        gates,
+        classifier_metrics,
+        rampnet_metrics,
+        latency_metrics,
+        domain_shift,
+    )
 
     print(json.dumps({"report": str(full_json), "markdown": str(full_md), "gates": gates}, indent=2))
     if args.strict and any(gate["status"] != "passed" for gate in gates):

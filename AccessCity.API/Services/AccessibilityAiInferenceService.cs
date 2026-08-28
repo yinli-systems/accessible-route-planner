@@ -25,6 +25,8 @@ public sealed class AccessibilityAiInferenceService : IAccessibilityAiInferenceS
     private readonly LocalVisionAccessibilityInferenceProvider _localVisionProvider;
     private readonly OpenAiAccessibilityInferenceProvider _openAiProvider;
     private readonly NebiusAccessibilityInferenceProvider _nebiusProvider;
+    private readonly OpenAiCompatibleVlmAccessibilityInferenceProvider _vlmProvider;
+    private readonly LocalVlmAccessibilityInferenceProvider _localVlmProvider;
     private readonly AiEnrichmentOptions _options;
     private readonly ILogger<AccessibilityAiInferenceService> _logger;
 
@@ -33,6 +35,8 @@ public sealed class AccessibilityAiInferenceService : IAccessibilityAiInferenceS
         LocalVisionAccessibilityInferenceProvider localVisionProvider,
         OpenAiAccessibilityInferenceProvider openAiProvider,
         NebiusAccessibilityInferenceProvider nebiusProvider,
+        OpenAiCompatibleVlmAccessibilityInferenceProvider vlmProvider,
+        LocalVlmAccessibilityInferenceProvider localVlmProvider,
         IOptions<AiEnrichmentOptions> options,
         ILogger<AccessibilityAiInferenceService> logger)
     {
@@ -40,6 +44,8 @@ public sealed class AccessibilityAiInferenceService : IAccessibilityAiInferenceS
         _localVisionProvider = localVisionProvider;
         _openAiProvider = openAiProvider;
         _nebiusProvider = nebiusProvider;
+        _vlmProvider = vlmProvider;
+        _localVlmProvider = localVlmProvider;
         _options = options.Value;
         _logger = logger;
     }
@@ -54,6 +60,41 @@ public sealed class AccessibilityAiInferenceService : IAccessibilityAiInferenceS
         var useLocalVision = string.Equals(_options.Provider, "local-vision", StringComparison.OrdinalIgnoreCase);
         var useOpenAi = string.Equals(_options.Provider, "openai", StringComparison.OrdinalIgnoreCase);
         var useNebius = string.Equals(_options.Provider, "nebius", StringComparison.OrdinalIgnoreCase);
+        var useLocalVlm = string.Equals(_options.Provider, "local-vlm", StringComparison.OrdinalIgnoreCase);
+        var useVlm = string.Equals(_options.Provider, "vlm", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(_options.Provider, "openai-vlm", StringComparison.OrdinalIgnoreCase);
+        if (useLocalVlm && _localVlmProvider.IsConfigured)
+        {
+            try
+            {
+                return await _localVlmProvider.InferAsync(assetId, profile, normalized, cancellationToken);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+            {
+                _logger.LogWarning(ex, "Local VLM accessibility inference failed; falling back to local rules.");
+                var localVlmFallback = await _localProvider.InferAsync(assetId, profile, normalized, cancellationToken);
+                localVlmFallback.Provider = "local-vlm:fallback-local-rules";
+                localVlmFallback.Limitations.Add("Local VLM inference failed or timed out; local deterministic rules generated this fallback result.");
+                return localVlmFallback;
+            }
+        }
+
+        if (useVlm && _vlmProvider.IsConfigured)
+        {
+            try
+            {
+                return await _vlmProvider.InferAsync(assetId, profile, normalized, cancellationToken);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException)
+            {
+                _logger.LogWarning(ex, "VLM accessibility inference failed; falling back to local rules.");
+                var fallback = await _localProvider.InferAsync(assetId, profile, normalized, cancellationToken);
+                fallback.Provider = "vlm:fallback-local-rules";
+                fallback.Limitations.Add("VLM inference failed or timed out; local deterministic rules generated this fallback result.");
+                return fallback;
+            }
+        }
+
         if (useLocalVision && _localVisionProvider.IsConfigured)
         {
             try
@@ -118,6 +159,16 @@ public sealed class AccessibilityAiInferenceService : IAccessibilityAiInferenceS
             result.Provider = "nebius:unconfigured-local-rules";
             result.Limitations.Add("Nebius provider is selected but no API key is configured; local deterministic rules generated this result.");
         }
+        else if (useLocalVlm && !_localVlmProvider.IsConfigured)
+        {
+            result.Provider = "local-vlm:unconfigured-local-rules";
+            result.Limitations.Add("Local VLM provider is selected but no endpoint is configured; local deterministic rules generated this result.");
+        }
+        else if (useVlm && !_vlmProvider.IsConfigured)
+        {
+            result.Provider = "vlm:unconfigured-local-rules";
+            result.Limitations.Add("VLM provider is selected but no endpoint is configured; local deterministic rules generated this result.");
+        }
 
         return result;
     }
@@ -135,16 +186,19 @@ public sealed class AccessibilityAiInferenceService : IAccessibilityAiInferenceS
         }
 
         var photos = request.Photos
-            .Where(photo => Uri.TryCreate(photo.Url, UriKind.Absolute, out var uri)
-                            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            .Where(HasUsablePhoto)
             .Select(photo => new AccessibilityPhotoInput
             {
                 Source = string.IsNullOrWhiteSpace(photo.Source) ? "field_photo" : NormalizeToken(photo.Source),
-                Url = photo.Url.Trim(),
+                Url = string.IsNullOrWhiteSpace(photo.Url) ? string.Empty : photo.Url.Trim(),
+                ImageBase64 = string.IsNullOrWhiteSpace(photo.ImageBase64) ? null : photo.ImageBase64.Trim(),
                 Caption = string.IsNullOrWhiteSpace(photo.Caption) ? null : photo.Caption.Trim(),
                 TakenAtUtc = photo.TakenAtUtc?.ToUniversalTime()
             })
-            .DistinctBy(photo => photo.Url, StringComparer.OrdinalIgnoreCase)
+            .DistinctBy(photo =>
+                !string.IsNullOrWhiteSpace(photo.Url)
+                    ? photo.Url
+                    : photo.ImageBase64 ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .Take(Math.Clamp(options.MaxAccessibilityPhotos, 0, 12))
             .ToList();
 
@@ -152,8 +206,27 @@ public sealed class AccessibilityAiInferenceService : IAccessibilityAiInferenceS
         {
             ObservationText = observationText,
             Photos = photos,
-            IncludeDraftVerification = request.IncludeDraftVerification
+            IncludeDraftVerification = request.IncludeDraftVerification,
+            OsmTags = request.OsmTags,
+            SlopePercent = request.SlopePercent
         };
+    }
+
+    private static bool HasUsablePhoto(AccessibilityPhotoInput photo)
+    {
+        if (!string.IsNullOrWhiteSpace(photo.ImageBase64))
+        {
+            return true;
+        }
+
+        if (!Uri.TryCreate(photo.Url, UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        return uri.Scheme == Uri.UriSchemeHttp
+               || uri.Scheme == Uri.UriSchemeHttps
+               || string.Equals(uri.Scheme, "data", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string NormalizeToken(string value)

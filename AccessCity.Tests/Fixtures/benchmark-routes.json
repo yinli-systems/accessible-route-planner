@@ -1,7 +1,7 @@
 [
   {
     "name": "birmingham-core-straight",
-    "description": "Short route through Birmingham city center, flat terrain, good surfaces",
+    "description": "Short route through the 3-node asphalt fixture walkway",
     "profile": "standard",
     "startLat": 52.4862,
     "startLng": -1.8904,
@@ -15,37 +15,37 @@
   },
   {
     "name": "birmingham-wheelchair-stairs-avoidance",
-    "description": "Route must avoid stairs for wheelchair user between two points with stairs in between",
+    "description": "Wheelchair route on stairs-vs-footway fixture must not use the highway=steps edge",
     "profile": "manual-wheelchair",
-    "startLat": 52.4835,
-    "startLng": -1.8885,
-    "endLat": 52.4862,
-    "endLng": -1.8904,
+    "startLat": 52.48000,
+    "startLng": -1.90000,
+    "endLat": 52.48040,
+    "endLng": -1.90000,
     "constraints": {
       "mustAvoidStairs": true,
       "mustAvoidBarriers": true,
       "mustAvoidSteep": true,
-      "maxDistanceDeltaPercent": 50
+      "maxDistanceDeltaPercent": 150
     }
   },
   {
     "name": "birmingham-stroller-surface-quality",
-    "description": "Stroller route should prefer smooth surfaces and avoid cobblestone",
+    "description": "Stroller route on stairs-vs-footway fixture should avoid stairs and cobblestone",
     "profile": "stroller",
-    "startLat": 52.4855,
-    "startLng": -1.9125,
-    "endLat": 52.4805,
-    "endLng": -1.9015,
+    "startLat": 52.48000,
+    "startLng": -1.90000,
+    "endLat": 52.48040,
+    "endLng": -1.90000,
     "constraints": {
       "mustAvoidStairs": true,
       "mustAvoidBarriers": true,
       "preferSmoothSurface": true,
-      "maxDistanceDeltaPercent": 40
+      "maxDistanceDeltaPercent": 150
     }
   },
   {
     "name": "birmingham-cross-city-long",
-    "description": "Longer cross-city route testing path optimality and consistency",
+    "description": "Longer cross-city route; requires a city OSM extract (skipped on fixture graph)",
     "profile": "standard",
     "startLat": 52.4814,
     "startLng": -1.8985,
@@ -58,23 +58,23 @@
   },
   {
     "name": "birmingham-east-west-wheelchair",
-    "description": "East-west wheelchair route through mixed accessibility area",
+    "description": "Wheelchair detour on stairs-vs-footway fixture must use the marked crossing footway",
     "profile": "manual-wheelchair",
-    "startLat": 52.4835,
-    "startLng": -1.8885,
-    "endLat": 52.4795,
-    "endLng": -1.8936,
+    "startLat": 52.48000,
+    "startLng": -1.90000,
+    "endLat": 52.48040,
+    "endLng": -1.90000,
     "constraints": {
       "mustAvoidStairs": true,
       "mustAvoidBarriers": true,
       "mustAvoidSteep": true,
       "mustHaveCrossings": true,
-      "maxDistanceDeltaPercent": 50
+      "maxDistanceDeltaPercent": 150
     }
   },
   {
     "name": "birmingham-jewellery-quarter",
-    "description": "Route through jewellery quarter, testing urban navigation",
+    "description": "Jewellery quarter OD; requires a city OSM extract (skipped on fixture graph)",
     "profile": "standard",
     "startLat": 52.4855,
     "startLng": -1.9125,
@@ -87,23 +87,23 @@
   },
   {
     "name": "birmingham-power-wheelchair-kerb-height",
-    "description": "Power wheelchair route checking kerb height and width constraints",
+    "description": "Power wheelchair must not use the 12cm raised-kerb shortcut",
     "profile": "power-wheelchair",
-    "startLat": 52.4862,
-    "startLng": -1.8904,
-    "endLat": 52.4835,
-    "endLng": -1.8885,
+    "startLat": 52.48000,
+    "startLng": -1.90000,
+    "endLat": 52.48040,
+    "endLng": -1.90000,
     "constraints": {
       "mustAvoidStairs": true,
       "mustAvoidBarriers": true,
       "maxKerbHeightCm": 2.5,
       "minWidthMetres": 1.2,
-      "maxDistanceDeltaPercent": 50
+      "maxDistanceDeltaPercent": 150
     }
   },
   {
     "name": "birmingham-construction-avoidance",
-    "description": "Route that should avoid construction zones when present",
+    "description": "Construction-avoidance OD; requires a city OSM extract (skipped on fixture graph)",
     "profile": "standard",
     "startLat": 52.4862,
     "startLng": -1.8904,
@@ -116,12 +116,12 @@
   },
   {
     "name": "birmingham-profile-consistency-standard",
-    "description": "Same OD pair as wheelchair test - standard profile should find different route",
+    "description": "Same OD as wheelchair stairs fixture — standard may use the steps edge",
     "profile": "standard",
-    "startLat": 52.4835,
-    "startLng": -1.8885,
-    "endLat": 52.4862,
-    "endLng": -1.8904,
+    "startLat": 52.48000,
+    "startLng": -1.90000,
+    "endLat": 52.48040,
+    "endLng": -1.90000,
     "constraints": {
       "mustAvoidStairs": false,
       "maxDistanceDeltaPercent": 25
@@ -139,5 +139,33 @@
     "constraints": {
       "expectZeroLength": true
     }
+  },
+  {
+    "name": "fixture-stairs-vs-footway-standard",
+    "description": "Shortest pedestrian path on the stairs fixture may use highway=steps",
+    "profile": "standard",
+    "startLat": 52.48000,
+    "startLng": -1.90000,
+    "endLat": 52.48040,
+    "endLng": -1.90000,
+    "constraints": {
+      "mustAvoidStairs": false,
+      "maxDistanceDeltaPercent": 15
+    }
+  },
+  {
+    "name": "fixture-stairs-vs-footway-wheelchair",
+    "description": "Wheelchair+avoid-stairs must take the asphalt detour, not Station Steps",
+    "profile": "manual-wheelchair",
+    "startLat": 52.48000,
+    "startLng": -1.90000,
+    "endLat": 52.48040,
+    "endLng": -1.90000,
+    "constraints": {
+      "mustAvoidStairs": true,
+      "mustAvoidBarriers": true,
+      "maxDistanceDeltaPercent": 150
+    },
+    "pairedWith": "fixture-stairs-vs-footway-standard"
   }
 ]

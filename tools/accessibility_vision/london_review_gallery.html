@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>London RampNet review — 4096×2048, miss scan required</title>
+  <style>
+    :root { font-family: ui-sans-serif, system-ui, sans-serif; color: #102033; background: #f4f1ea; }
+    body { max-width: 1100px; margin: 1.5rem auto; padding: 0 1rem 4rem; }
+    h1 { font-size: 1.35rem; }
+    .banner { background: #13293d; color: #f4f1ea; padding: 0.9rem 1rem; border-radius: 8px; }
+    .banner strong { color: #f6c453; }
+    .card { background: #fff; border: 1px solid #d7cfc2; border-radius: 8px; padding: 0.9rem 1rem; margin: 0.8rem 0; }
+    button, select { font: inherit; }
+    .dets button { margin-right: 0.25rem; }
+    .det.correct { background: #e5f6e8; }
+    .det.incorrect { background: #fde8e8; }
+    .det.unsure { background: #fff4d6; }
+    .det.duplicate { background: #ece9f9; }
+    .muted { color: #5b6570; font-size: 0.92rem; }
+    textarea { width: 100%; min-height: 4rem; }
+    code { font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <strong>Do not invent F1.</strong>
+    Review every detection and scan the whole panorama for missed ramps.
+    Work at <strong>4096×2048</strong> (model resolution), never native Mapillary zoom.
+    city_shift 0.7927 is NYC/Portland/Bend OOD gold — not UK, not this queue.
+  </div>
+  <h1>London 125 — RampNet add-a-city review</h1>
+  <p class="muted">
+    Protocol:
+    <a href="https://github.com/ProjectSidewalk/RampNet/blob/main/docs/adding_a_benchmark_city.md">adding a benchmark city</a>.
+    Verdicts: <code>correct</code> / <code>incorrect</code> / <code>duplicate</code> / <code>unsure</code>
+    plus miss scan (<code>no_missed</code> or marked misses). Crop-VLM proposals stay
+    <code>forRouteDecision: false</code>.
+  </p>
+  <p>
+    Load local 4096×2048 JPEGs from <code>data/uk-eval/panos/&lt;id&gt;.jpg</code> when present.
+    Otherwise open the Mapillary link and still judge at 4096×2048, not the native 11k image.
+  </p>
+  <div id="summary" class="card"></div>
+  <div id="queue"></div>
+  <div class="card">
+    <button type="button" id="export">Export verdicts JSON</button>
+    <p class="muted">Save over <code>data/uk-eval/london-rampnet-verdicts.json</code>. F1 is computed only after this file is complete.</p>
+    <textarea id="out" readonly></textarea>
+  </div>
+  <script>
+    const DATA = /*__LONDON_REVIEW_DATA__*/;
+    const verdicts = { panos: {}, review_notes: { confidence: null, notes: "" } };
+
+    function detLabel(v) {
+      if (v === true || v === "correct") return "correct";
+      if (v === false || v === "incorrect") return "incorrect";
+      if (v === "unsure" || v === "duplicate") return v;
+      return "unset";
+    }
+
+    function render() {
+      const sampled = DATA.sampled || {};
+      const records = DATA.records || [];
+      document.getElementById("summary").innerHTML =
+        `<p>n=${sampled.n || records.length} &nbsp; basis=${sampled.sampleBasis || "?"} &nbsp; F1=null until export is reviewed.</p>`;
+      const root = document.getElementById("queue");
+      root.innerHTML = "";
+      records.forEach((row, index) => {
+        const pano = row.pano || {};
+        const pid = String(pano.panorama_id || "");
+        const dets = row.detections || row.detectionsAt055 || [];
+        if (!verdicts.panos[pid]) {
+          verdicts.panos[pid] = {
+            group: row.review_group || "random",
+            dets: dets.map(() => null),
+            missed: [],
+            no_missed: false
+          };
+        }
+        const card = document.createElement("div");
+        card.className = "card";
+        const mapLink = `https://www.mapillary.com/app/?pKey=${encodeURIComponent(pid)}`;
+        card.innerHTML = `<h2>${index + 1}. ${pid} <span class="muted">(${row.review_group || ""})</span></h2>
+          <p class="muted">${pano.lat}, ${pano.lng} · <a href="${mapLink}" target="_blank" rel="noreferrer">Mapillary</a></p>
+          <p>${dets.length} detections @ 0.55 (paper). Also stored @ 0.30 for proposal mining — review the 0.55 list for F1.</p>
+          <div class="dets"></div>
+          <label><input type="checkbox" class="nomiss"> no_missed (I scanned the whole 4096×2048 pano)</label>
+          <p><button type="button" class="addmiss">Add missed ramp mark</button></p>`;
+        const detBox = card.querySelector(".dets");
+        dets.forEach((det, di) => {
+          const rowEl = document.createElement("div");
+          rowEl.className = "det " + detLabel(verdicts.panos[pid].dets[di]);
+          rowEl.textContent = `#${di} x=${Number(det.x_normalized).toFixed(3)} y=${Number(det.y_normalized).toFixed(3)} p=${Number(det.confidence).toFixed(3)} `;
+          ["correct", "incorrect", "duplicate", "unsure"].forEach((label) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = label;
+            b.addEventListener("click", () => {
+              const mapped = label === "correct" ? true : label === "incorrect" ? false : label;
+              verdicts.panos[pid].dets[di] = mapped;
+              render();
+            });
+            rowEl.appendChild(b);
+          });
+          detBox.appendChild(rowEl);
+        });
+        const box = card.querySelector(".nomiss");
+        box.checked = !!verdicts.panos[pid].no_missed;
+        box.addEventListener("change", () => { verdicts.panos[pid].no_missed = box.checked; });
+        card.querySelector(".addmiss").addEventListener("click", () => {
+          const x = prompt("missed ramp x_normalized 0–1");
+          const y = prompt("missed ramp y_normalized 0–1");
+          if (x && y) {
+            verdicts.panos[pid].missed.push({ x: Number(x), y: Number(y) });
+            verdicts.panos[pid].no_missed = false;
+            render();
+          }
+        });
+        root.appendChild(card);
+      });
+    }
+
+    document.getElementById("export").addEventListener("click", () => {
+      const payload = {
+        run_key: "london-mapillary-125",
+        run_name: "london",
+        status: "partial_or_complete_human_review",
+        review_resolution: "4096x2048",
+        f1: null,
+        panos: verdicts.panos,
+        review_notes: verdicts.review_notes,
+        protocol: "https://github.com/ProjectSidewalk/RampNet/blob/main/docs/adding_a_benchmark_city.md"
+      };
+      document.getElementById("out").value = JSON.stringify(payload, null, 2);
+    });
+    render();
+  </script>
+</body>
+</html>

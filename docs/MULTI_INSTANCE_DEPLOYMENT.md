@@ -73,6 +73,26 @@ into stable grid cells; each cell artifact carries schema, accessibility-cost, e
 versions so graph data is invalidated when routing cost logic changes. Nearby but non-identical
 route requests can then reuse the same city graph partitions instead of depending only on exact
 request coalescing.
+
+### Cache surfaces
+
+Route responses and route-options use `RouteCacheService` / `RouteOptionsCacheService`
+(memory + `IDistributedCache`) with `RouteRequestFingerprint` keys that include hazards, profile,
+safety weight, preferences, and graph version.
+
+Route-related **risk-score** lookups (`/risk-score`, `/ai-risk-score`, `/hazard-blend-risk`, and
+hot-path warmup) still store values in HybridCache, but their keys now use the same
+`RouteRequestFingerprint.HazardContext` + profile fingerprint as the route cache. A hazard write
+therefore cannot serve a stale risk-score against a different hazard set than safe-path.
+
+Remaining HybridCache surfaces (not on the route decision path, still L1/L2 HybridCache):
+
+- `MapTileService` — vector tiles
+- `RiskTileCacheService` — risk heatmap tiles
+- `DashboardQueryService` — admin dashboard summaries
+- `SpatialQueryService` — points of interest
+- `SpatialCacheService` — hazard bounding-box snapshots
+
 For longer city routes, `Routing__RouteGraphCorridorSlicingEnabled=true` narrows the merged bundle
 to cells intersecting a padded start/end corridor, so API pods and workers avoid loading the full
 rectangular bbox when most cells cannot plausibly affect the route.

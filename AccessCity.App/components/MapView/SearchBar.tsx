@@ -48,10 +48,17 @@ export default function SearchBar({
           onChangeText={onChangeText}
           onSubmitEditing={onSubmitEditing}
           returnKeyType="search"
+          accessibilityLabel="Search destination"
         />
 
         {value.trim().length > 0 && (
-          <TouchableOpacity onPress={onClear} style={styles.clearButton}>
+          <TouchableOpacity
+            onPress={onClear}
+            style={styles.clearButton}
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
             <Ionicons name="close-circle" size={22} color={AppTheme.color.textSubtle} />
           </TouchableOpacity>
         )}
@@ -71,6 +78,8 @@ export default function SearchBar({
                 index === suggestions.length - 1 && styles.suggestionItemLast,
               ]}
               onPress={() => onSuggestionPress(suggestion)}
+              accessibilityRole="button"
+              accessibilityLabel={suggestion.title}
             >
               <Ionicons name="location-outline" size={18} color={AppTheme.color.primary} />
 

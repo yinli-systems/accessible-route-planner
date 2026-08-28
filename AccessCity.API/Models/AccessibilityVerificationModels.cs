@@ -43,6 +43,7 @@ public sealed class AccessibilityPhotoInput
 {
     public string Source { get; set; } = "field_photo";
     public string Url { get; set; } = string.Empty;
+    public string? ImageBase64 { get; set; }
     public string? Caption { get; set; }
     public DateTime? TakenAtUtc { get; set; }
 }

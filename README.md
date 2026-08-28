@@ -2,14 +2,15 @@
 
 AccessCity is an accessibility-focused urban routing system. It combines a .NET 9 geospatial API, PostGIS-backed OSM ingestion, Redis/Kafka worker paths, route graph preprocessing, hazard/risk scoring, vector tile support, and an Expo React Native client.
 
-The project is built for safe, reproducible route decisions: AI assistance is limited to text normalization, report summarization, and explanations. It does not generate routes or dynamically change routing edge costs.
+The project is built for safe, reproducible route decisions: AI assistance is limited to text normalization, report summarization, explanations, and review-only vision/VLM candidates. It does not generate routes. Route-edge costs change only after human accept through `RouteEdgeOverlayService`, or if `AiEnrichment__AllowRouteDecisionInfluence` is explicitly set (unsafe, default false).
 
 ## Status
 
 AccessCity is an active pre-production system. The local and Kubernetes deployment paths are wired for API replicas, background workers, Kafka, Redis, PostGIS/PgBouncer, observability, SLO alerts, and route graph artifact profiling, but it is not an emergency service and has not yet been proven at global production scale.
 
-Current verification status (2026-08-07):
+Current verification status (2026-08-28):
 
+- **lab-evals** is the docker-free clone gate: `dotnet test --filter Category=LabEval` (GitHub Actions job `lab-evals`). It does not need Postgres or Docker Desktop.
 - Frontend static and unit gates pass: Expo Doctor 20/20, npm audit with zero
   vulnerabilities, lint, TypeScript, and Jest 46 suites/135 tests.
 - Frontend web export passes. Playwright 1.62.1 executed the local web suite in
@@ -22,7 +23,8 @@ Current verification status (2026-08-07):
   regression tests pass 14/14. The current full suite attempt is 142 passed /
   185 failed out of 327;
   the failures stop at connection refused on `127.0.0.1:5432` because Docker
-  Desktop remains locked. Host-side tests now map the Compose-only `db` name to
+  Desktop remains locked. That full suite is **gated** in CI (`continue-on-error`)
+  so it is not the default red check. Host-side tests now map the Compose-only `db` name to
   `ACCESSCITY_TEST_POSTGRES_HOST`/`ACCESSCITY_TEST_POSTGRES_PORT`. City-sized
   sustained load, dependency-failure drills, and restore drill still require
   an unlocked Docker Desktop engine.
@@ -33,9 +35,31 @@ evidence until reproduced in this verification run.
 
 See [dependency upgrades](docs/DEPENDENCY_UPGRADES.md), [K6 load results](docs/K6_LOAD_TEST_RESULTS.md), [route graph preprocessing](docs/ROUTE_GRAPH_PREPROCESSING.md), and [distributed load testing](docs/DISTRIBUTED_LOAD_TESTING.md) for methodology and limits.
 
+## Lab evaluation
+
+What we measure: OSM **edge-tag** constraint violations (stairs, barriers, kerb, width, surface) on fixture routes × routing profile. Frozen snapshot: [`docs/route-eval/latest/`](docs/route-eval/latest/SUMMARY.md). Not instruction copy, not k6, not a production SLO.
+
+Smoke vs holdout: this snapshot is fixture **smoke**. Labeled city/holdout ODs that do not snap to checked-in OSM fixtures are recorded as `not_run_on_fixture`. They are not silent passes.
+
+What AI is forbidden to do: generate routes, change `RouteSafetyCost`, or set `forRouteDecision: true`. Unaccepted, pending, low-confidence, malformed, and second-review overlays are dropped. If an explanation claims “no stairs” / “accessible” while the path has `highway=steps` or an overlay barrier, the grader **fails**.
+
+Uncommitted / historical: k6 figures from May 2026 are methodology only, not this run. Mixed-OD k6 lives at `tools/k6/accesscity-mixed-od-profiles.js`. **1M DAU is a future target, not a measured number.** Current mixed-OD status: [K6 UK status](docs/K6_UK_STATUS.md) (historical/local only, or `not_run`). The historical distributed k6 (145k requests / safe-path p95 167 ms) is **not** national UK CCH. CCH is off by default (`Routing__UseCch=false`). Packed CCH topology is opt-in (`Routing__CchPackedArtifacts`, regional 250k-node cap) and is still not UK-national CRP. RampNet **UK-shift F1 is null** until a human reviews London Mapillary 125 panos at 4096×2048 with a miss scan — we do not invent it. city_shift F1 0.7927 is NYC/Portland/Bend OOD gold, not UK and not the 9-city list as a UK score.
+
+Assist has **no published walker task success**. Birmingham tasks A–D in [Assist eval](docs/ASSIST_EVAL.md) are protocol only; the results table is `not_run`.
+
+Serving failures (timeout, queue saturation, calibration drift, OSRM down, circuit open) are **fail-closed**. Production does not fall back to `router.project-osrm.org`.
+
+```bash
+dotnet test AccessCity.Tests/AccessCity.Tests.csproj --filter Category=LabEval
+# or: tools/emit-route-eval.sh
+```
+
+See [CI/CD](docs/CI_CD.md) and [Test Architecture](docs/TEST_ARCHITECTURE.md).
+
 ## What It Does
 
 - Accessibility-aware routing for standard, manual wheelchair, power wheelchair, and stroller profiles.
+- Assist tab for blind/low-vision and non-speaking / d/Deaf travellers (audio-first or visual+haptic), using a local on-demand VLM (several seconds per photo, not a camera loop or cane replacement). Sensory mode is not a wheelchair profile. **No BLV / d/Deaf user study yet — do not claim task success.** Not a clinical trial. Protocol and empty `not_run` table: [Assist eval](docs/ASSIST_EVAL.md). Product copy: [Assist](docs/ASSIST.md).
 - OSM import into a routable pedestrian graph with accessibility tags such as surface, width, incline, kerb, and crossing metadata where available.
 - Safe-path scoring using deterministic route costs, nearby hazards, infrastructure signals, lighting/environmental inputs, and profile-specific penalties.
 - Hazard reporting, moderation-oriented admin workflows, and live hazard alert broadcasting.
@@ -66,9 +90,13 @@ Module boundaries are documented in [Modular Architecture](docs/MODULAR_ARCHITEC
 
 ## Quick Start
 
-Run the API, PostGIS, Redis, Kafka, and the routing/import worker:
+Run the API, PostGIS, Redis, Kafka, self-hosted OSRM (foot), and the routing/import worker:
 
 ```bash
+# First time (or after replacing the city extract): build Birmingham foot graph files.
+# Reuses data/osm/birmingham.osm.pbf when present. See docs/OSRM_SELF_HOSTED.md.
+tools/prepare-osrm-foot.sh
+
 docker --context desktop-linux compose --profile worker up -d --build
 ```
 
@@ -97,7 +125,7 @@ docker --context desktop-linux compose --profile worker down
 Keep only the backing services in Docker, then run the API locally:
 
 ```bash
-docker --context desktop-linux compose up -d db redis kafka
+docker --context desktop-linux compose up -d db redis kafka osrm
 
 cd AccessCity.API
 export ASPNETCORE_ENVIRONMENT=Development
@@ -108,7 +136,7 @@ export Routing__DispatchJobsToWorker=false
 dotnet run
 ```
 
-The default development launch settings expose HTTP on port 5005 unless overridden.
+The default development launch settings expose HTTP on port 5005 unless overridden. OSRM must already have a foot graph in `data/osrm/` (`tools/prepare-osrm-foot.sh`); the host API uses `http://127.0.0.1:5000/route/v1/foot/`.
 
 ## Run the Expo Client
 
@@ -140,6 +168,7 @@ High-value settings:
 | `Messaging__UseKafka` | Enables Kafka-backed job publishing and worker consumption. |
 | `Kafka__BootstrapServers` | Kafka broker list. |
 | `Jwt__Key` / `Jwt__PreviousKeys` | Current and previous JWT signing keys for rotation. |
+| `ExternalApis__Osrm__BaseUrl` | Self-hosted OSRM foot endpoint. Compose defaults to `http://osrm:5000/route/v1/foot/`. Host-run Development uses `http://127.0.0.1:5000/route/v1/foot/`. Production rejects the public demo host. |
 | `Routing__AsyncFirstForCacheMiss` | Returns `202 Accepted` for cold route misses instead of blocking API pods. |
 | `Routing__DispatchJobsToWorker` | Sends route jobs to workers rather than computing in the API process. |
 | `Routing__RouteGraphPackedArtifactsEnabled` | Uses compact binary graph artifacts for cache/storage. |
@@ -157,7 +186,9 @@ Backend format, build, and tests:
 ```bash
 dotnet format CodeConquerors.sln --verify-no-changes --verbosity minimal
 dotnet build CodeConquerors.sln --configuration Release
-dotnet test AccessCity.Tests/AccessCity.Tests.csproj --configuration Release --no-build --verbosity normal
+dotnet test AccessCity.Tests/AccessCity.Tests.csproj --configuration Release --filter "Category=LabEval"
+# Full PostGIS suite (Docker Desktop / Compose db required):
+# dotnet test AccessCity.Tests/AccessCity.Tests.csproj --configuration Release --no-build --verbosity normal
 ```
 
 Frontend lint and tests:
@@ -181,9 +212,13 @@ npm audit --audit-level=high --registry=https://registry.npmjs.org
 Container and Kubernetes config checks:
 
 ```bash
-docker compose config --quiet
-docker compose --profile worker config --quiet
+docker --context desktop-linux compose config --quiet
+docker --context desktop-linux compose --profile worker config --quiet
+docker --context desktop-linux compose --profile migrate config --quiet
+docker --context desktop-linux compose --profile ai config --quiet
 kubectl kustomize deploy/kubernetes >/tmp/accesscity-kustomize.yaml
+# Optional self-hosted OSRM example (not in the base kustomization):
+# kubectl apply -f deploy/kubernetes/osrm.example.yaml
 ```
 
 CI gates are documented in [CI/CD](docs/CI_CD.md). Test architecture is documented in [Test Architecture](docs/TEST_ARCHITECTURE.md).
@@ -212,6 +247,17 @@ tools/profile-city-route-graph.sh
 ```
 
 The profile report is intentionally strict. A failed quality gate does not mean the app is broken; it means a city graph or route bundle exceeds the configured production budget and should be split, cached differently, or preprocessed more aggressively before rollout.
+
+## Self-hosted OSRM (foot)
+
+Non-wheelchair safe-path geometry comes from a local OSRM foot graph, not `router.project-osrm.org`. Build the Birmingham extract and start the Compose service:
+
+```bash
+tools/prepare-osrm-foot.sh
+docker --context desktop-linux compose up -d osrm
+```
+
+If image pull or extract is too heavy, copy prebuilt `birmingham.osrm*` files into `data/osrm/` and start `osrm` with that volume. Details, Kubernetes example, and URL overrides are in [Self-hosted OSRM](docs/OSRM_SELF_HOSTED.md).
 
 ## Kubernetes Deployment
 
@@ -257,14 +303,20 @@ SLOs include safe-path p95, API 5xx rate, route computation saturation, external
 - Production JWT keys must come from a secret manager or Kubernetes Secret/ExternalSecret.
 - JWT key rotation supports `Jwt__PreviousKeys`.
 - External APIs are guarded by timeout, bulkhead, circuit-breaker, and fallback paths.
-- Public Overpass, OSRM, Police, weather, and environmental APIs should not sit on hot production request paths; use background enrichment and cached signals.
+- Public Overpass, Police, weather, and environmental APIs should not sit on hot production request paths; use background enrichment and cached signals. Foot routing uses self-hosted OSRM (`docs/OSRM_SELF_HOSTED.md`); do not point production at `router.project-osrm.org`.
 - Security reporting and deployment hardening expectations are documented in [Security](SECURITY.md).
 
 ## Known Limits
 
 - The verified load tests prove the checked-in distributed path, not unlimited linear scale.
 - Long cross-city route bundles can exceed the Redis/L2 payload budget; these are now flagged and kept out of distributed cache.
-- City-scale routing still needs stronger graph preprocessing for the next tier: route-level slicing, boundary overlays, CCH/CRP-style customization, and persistent versioned graph releases.
+- City-scale routing still needs stronger graph preprocessing: CCH topology can be packed into `.acrg` artifacts and `.cch.bin` sidecars (`Routing__CchPackedArtifacts`). Query time customizes two metrics without rebuilding nested dissection. Default `Routing__UseCch=false`. Serving cap stays 25k nodes; the documented regional cap is 250k (`CustomizableContractionHierarchy.RegionalNodeCap`). This is still not UK-national CRP.
+- UK OSM extracts: Greater London and West Midlands stay the regional graphs. 全英 starts as resume-capable `england-latest.osm.pbf` (FR Content-Length 1941698025) via `tools/download-uk-osm.sh` (Geofabrik first, then `download.openstreetmap.fr`). Great Britain is opt-in. A download in progress is a `.part` file, not a national graph. Status: [OSM UK download](docs/OSM_UK_DOWNLOAD_STATUS.md). Do not treat a regional packed CCH as Great Britain national routing. Tests stay on fixtures. `MaxRouteGraphEdges` is raised only in the import script, not in production defaults.
+- Mixed-OD k6 (`tools/k6/accesscity-mixed-od-profiles.js`) is the honest load script. Title any numbers **historical/local**. **1M DAU is a future target, not a measured number.** See [K6 UK status](docs/K6_UK_STATUS.md). Historical May 2026 figures (including the distributed 145k-request / p95 167 ms run) are methodology only. They are not national UK CCH and not a production SLO.
+- Accessibility vision is review-only. Crop-VLM proposals stay `forRouteDecision: false` and never auto-write `RouteSafetyCost`. There is no multimodal SOTA claim.
+- Local multimodal crop review on Apple Silicon uses `AiEnrichment__Provider=local-vlm` and mlx-vlm `Qwen3-VL-8B-Instruct-4bit` ([docs/LOCAL_MULTIMODAL.md](docs/LOCAL_MULTIMODAL.md)). It is not UK F1 and not a detector; RampNet remains the detector.
+- RampNet city-shift F1 0.7927 is NYC/Portland/Bend OOD gold (8 held-out cities; Budapest D5 ~0.64 with low GT confidence). The 9-city list has no UK city. London 125 Mapillary panos are the UK F1 path; F1 stays null until human verdicts at 4096×2048 with miss scan.
+- VLM inference (`AiEnrichment__Provider=vlm` or `local-vlm`) emits accessibility task heads / crop JSON. Auto-writing those candidates onto `RouteSafetyCost` is unsafe and off by default.
 - Accessibility quality is bounded by OSM/source data completeness. Missing width, kerb, surface, incline, curb ramp, and obstruction tags reduce route confidence.
 - AccessCity remains pre-production and should not be represented as an emergency service or globally proven production system.
 
@@ -278,20 +330,26 @@ AccessCity.SoakTestRunner/  standalone soak/allocation harness
 deploy/kubernetes/          Kubernetes production manifests and load/soak jobs
 deploy/observability/       OpenTelemetry, Prometheus, Grafana, and alerts
 docs/                       architecture, operations, scaling, security, and test reports
-tools/                      city route graph profiling tooling
+tools/                      city/UK route graph profiling, OSRM foot-extract, mixed-OD k6, and lab-eval snapshot tooling
 data/                       local OSM extracts and generated graph artifacts
 ```
 
 ## Documentation Index
 
 - [CI/CD](docs/CI_CD.md)
+- [Route eval snapshot](docs/route-eval/latest/SUMMARY.md)
 - [Accessibility Vision Evaluation](docs/ACCESSIBILITY_VISION_EVALUATION.md)
 - [Distributed Load Testing](docs/DISTRIBUTED_LOAD_TESTING.md)
 - [Geospatial Query Audit](docs/GEOSPATIAL_QUERY_AUDIT.md)
+- [Assist](docs/ASSIST.md)
+- [Assist evaluation protocol](docs/ASSIST_EVAL.md) (`not_run` — do not claim task success)
+- [K6 UK status](docs/K6_UK_STATUS.md) (historical/local; never 1M DAU)
 - [K6 Load Test Results](docs/K6_LOAD_TEST_RESULTS.md)
+- [UK OSM download status](docs/OSM_UK_DOWNLOAD_STATUS.md)
 - [Modular Architecture](docs/MODULAR_ARCHITECTURE.md)
 - [Multi-Instance Deployment](docs/MULTI_INSTANCE_DEPLOYMENT.md)
 - [Route Graph Preprocessing](docs/ROUTE_GRAPH_PREPROCESSING.md)
+- [Self-hosted OSRM](docs/OSRM_SELF_HOSTED.md)
 - [Scalability and Modularity Report](docs/SCALABILITY_AND_MODULARITY_REPORT.md)
 - [Secret Rotation](docs/SECRET_ROTATION.md)
 - [SLO and Scaling](docs/SLO_AND_SCALING.md)

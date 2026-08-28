@@ -1,17 +1,34 @@
-import { router, Tabs } from 'expo-router';
+import { router, Tabs, usePathname } from 'expo-router';
 import React from 'react';
 
 import { HapticTab } from '@/components/haptic-tab';
 import { PremiumTabBar } from '@/components/PremiumTabBar';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { isUnauthenticatedAuthPath } from '@/components/MapView/hazardTiles';
 import { AppTheme } from '@/constants/theme';
 
+export const unstable_settings = {
+  initialRouteName: 'map',
+};
+
 export default function TabLayout() {
+  const pathname = usePathname();
+
+  // `(tabs)/index` used to own `/` and Redirect to map, so MapLibre fetched
+  // tiles while login was visible. If this layout is still mounted under an
+  // auth route (stack keep-alive), render nothing until `/map`.
+  if (isUnauthenticatedAuthPath(pathname)) {
+    return null;
+  }
+
   return (
     <Tabs
       initialRouteName="map"
+      detachInactiveScreens
       tabBar={(props) => <PremiumTabBar {...props} />}
       screenOptions={{
+        lazy: true,
+        freezeOnBlur: true,
         tabBarActiveTintColor: AppTheme.color.primary,
         tabBarInactiveTintColor: AppTheme.color.textSubtle,
         headerShown: false,
@@ -34,18 +51,24 @@ export default function TabLayout() {
       }}
     >
       <Tabs.Screen
-        name="index"
+        name="map"
         options={{
-          href: null,
+          title: 'Map',
+          tabBarAccessibilityLabel: 'Map',
+          tabBarIcon: ({ color, size }) => (
+            <IconSymbol size={size} name="paperplane.fill" color={color} />
+          ),
         }}
       />
 
       <Tabs.Screen
-        name="map"
+        name="assist"
         options={{
-          title: 'Map',
+          title: 'Assist',
+          tabBarAccessibilityLabel: 'Assist',
+          tabBarButtonTestID: 'tab-assist',
           tabBarIcon: ({ color, size }) => (
-            <IconSymbol size={size} name="paperplane.fill" color={color} />
+            <IconSymbol size={size} name="ear.fill" color={color} />
           ),
         }}
       />

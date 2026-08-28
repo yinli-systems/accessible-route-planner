@@ -77,6 +77,10 @@ public class AccessCityApiFactory : WebApplicationFactory<Program>
         {
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                // Prefer the host environment over a leaked process ASPNETCORE_ENVIRONMENT
+                // (for example a Production container). Loopback OSRM stubs are valid here.
+                ["ASPNETCORE_ENVIRONMENT"] = "Development",
+                ["DOTNET_ENVIRONMENT"] = "Development",
                 ["DATABASE_URL"] = string.Empty,
                 ["Postgres:ConnectionString"] = ConnectionString,
                 ["Postgres:AutoMigrate"] = "true",
@@ -86,6 +90,9 @@ public class AccessCityApiFactory : WebApplicationFactory<Program>
                 ["OsmImport:ReplaceExisting"] = "true",
                 ["ExternalApis:Overpass:RealtimeHazardsEnabled"] = "false",
                 ["ExternalApis:Overpass:HazardFetchBudgetSeconds"] = "1",
+                ["ExternalApis:Osrm:BaseUrl"] = "http://127.0.0.1:9/route/v1/foot/",
+                ["ExternalApis:Osrm:TimeoutSeconds"] = "1",
+                ["ExternalApis:Osrm:AllowPublicDemo"] = "false",
                 ["Routing:DispatchJobsToWorker"] = "false",
                 ["AiEnrichment:Provider"] = "local-rules",
                 ["AiEnrichment:NebiusApiKey"] = string.Empty,
@@ -259,6 +266,7 @@ public class AccessCityApiFactory : WebApplicationFactory<Program>
                         'hazard_report',
                         'hazard_reports',
                         'infrastructure_assets',
+                        'route_edge_overlays',
                         'route_edges',
                         'route_nodes',
                         'processed_integration_messages',

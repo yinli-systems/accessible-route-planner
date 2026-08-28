@@ -71,7 +71,6 @@ public sealed class RoutingControllerCapacityTests
             Mock.Of<IRouteCacheService>(),
             Mock.Of<IRouteOptionsCacheService>(),
             Mock.Of<IRiskScoreCacheService>(),
-            Mock.Of<IHazardSpatialIndex>(),
             Mock.Of<IRouteGraphStatusService>(),
             new AccessCityMetrics(),
             Options.Create(new RoutingOptions

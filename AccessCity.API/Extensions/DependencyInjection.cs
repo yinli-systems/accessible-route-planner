@@ -290,12 +290,15 @@ public static class DependencyInjection
 
     // ───────────────────────────── Application Services ──────────────────
 
-    public static IServiceCollection AddApplicationServices(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddApplicationServices(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment? hostEnvironment = null)
     {
         services.Configure<HotPathWarmupOptions>(configuration.GetSection(HotPathWarmupOptions.SectionName));
 
         services
-            .AddExternalApisModule(configuration)
+            .AddExternalApisModule(configuration, hostEnvironment)
             .AddHazardsModule(configuration)
             .AddRiskModule()
             .AddRoutingModule(configuration)

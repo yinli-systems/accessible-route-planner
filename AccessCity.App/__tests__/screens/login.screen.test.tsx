@@ -1,9 +1,16 @@
 import React from 'react';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 import LoginScreen from '@/app/login';
 import { renderWithAuthProvider } from '../testUtils';
 import { authService } from '@/services/auth.service';
+import * as hazardTiles from '@/components/MapView/hazardTiles';
+
+jest.mock('maplibre-gl', () => {
+  const Map = jest.fn();
+  const Marker = jest.fn();
+  return { __esModule: true, default: { Map, Marker }, Map, Marker };
+});
 
 jest.mock('@/services/auth.service', () => ({
   authService: {
@@ -26,7 +33,7 @@ describe('LoginScreen', () => {
   it('shows validation when fields are empty', async () => {
     const { getByText, findByText } = render(renderWithAuthProvider(<LoginScreen />));
 
-    fireEvent.press(getByText('Log In'));
+    fireEvent.press(getByText('Continue'));
 
     expect(await findByText('All fields are mandatory')).toBeTruthy();
   });
@@ -43,7 +50,7 @@ describe('LoginScreen', () => {
 
     fireEvent.changeText(getByPlaceholderText('Email Address'), 'user@test.com');
     fireEvent.changeText(getByPlaceholderText('Password'), 'Password123!');
-    fireEvent.press(getByText('Log In'));
+    fireEvent.press(getByText('Continue'));
 
     await waitFor(() => {
       expect(authService.login).toHaveBeenCalledWith({
@@ -64,5 +71,18 @@ describe('LoginScreen', () => {
     const { getByText } = render(renderWithAuthProvider(<LoginScreen />));
     fireEvent.press(getByText('Sign Up'));
     expect(router.push).toHaveBeenCalledWith('/signup');
+  });
+
+  it('does not invoke the tile URL builder on the login route', () => {
+    jest.mocked(usePathname).mockReturnValue('/login');
+    const spy = jest.spyOn(hazardTiles, 'buildHazardTileUrlTemplate');
+    const WebMapView = require('@/components/MapView/index.web').default as React.ComponentType;
+
+    render(renderWithAuthProvider(<LoginScreen />));
+    render(<WebMapView />);
+
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    jest.mocked(usePathname).mockReturnValue('/');
   });
 });

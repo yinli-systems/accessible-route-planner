@@ -35,9 +35,9 @@ Show a user planning an accessibility-aware route with a wheelchair profile, the
 
 ### 2:30-3:00 - Close with engineering proof
 
-- Show the README baseline and `docs/CLAIMS.md`.
-- Mention that the checked-in distributed k6 scenario reached 440.36 req/s and safe-path p95 167.56 ms for that workload.
-- State the limit clearly: this is a pre-production system and still needs larger city-scale graph validation before claiming 1M DAU.
+- Show the README baseline and current mixed-OD status in `docs/K6_UK_STATUS.md`.
+- If you mention the May 2026 distributed k6 figures (440.36 req/s, safe-path p95 167.56 ms), label them **historical/local methodology**, not this demo and not national UK CCH.
+- **1M DAU is a future target, not a measured number.** Do not say the demo proved 1M DAU.
 
 ## Recording Checklist
 

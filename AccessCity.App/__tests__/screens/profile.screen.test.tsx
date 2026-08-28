@@ -17,15 +17,19 @@ jest.mock('@/services/sessionStorage', () => ({
   setItemAsync: jest.fn(() => Promise.resolve()),
 }));
 
-jest.mock('@/services/account.service', () => ({
-  accountService: {
-    getProfile: jest.fn(),
-    updateProfile: jest.fn(),
-    getNotificationSettings: jest.fn(),
-    updateNotificationSettings: jest.fn(),
-    submitSupportContact: jest.fn(),
-  },
-}));
+jest.mock('@/services/account.service', () => {
+  const actual = jest.requireActual('@/services/account.service');
+  return {
+    ...actual,
+    accountService: {
+      getProfile: jest.fn(),
+      updateProfile: jest.fn(),
+      getNotificationSettings: jest.fn(),
+      updateNotificationSettings: jest.fn(),
+      submitSupportContact: jest.fn(),
+    },
+  };
+});
 
 describe('ProfileScreen', () => {
   const mockSignOut = jest.fn(() => Promise.resolve());
@@ -101,6 +105,7 @@ describe('ProfileScreen', () => {
     expect(getByText('u@test.com')).toBeTruthy();
     expect(getByText('Edit Profile')).toBeTruthy();
     expect(getByText('System Operations')).toBeTruthy();
+    expect(getByText(/Not a clinical trial \/ not tested with BLV testers yet/i)).toBeTruthy();
     expect(await findByText('My reports')).toBeTruthy();
     expect(await findByText('7')).toBeTruthy();
   });

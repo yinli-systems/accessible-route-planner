@@ -13,12 +13,15 @@ AccessCity now has a staged route graph preprocessing path:
 - artifact manifest: offline source shard artifacts are indexed by bbox, version, artifact-set id, byte size, and SHA-256 payload hash, so runtime graph loads can resolve and verify prebuilt cell artifacts from the manifest before falling back to PostGIS.
 - release command: `--build-route-graph-release` builds a bbox into versioned shard artifacts, writes the manifest, and immediately validates every shard before the process exits. `--validate-route-graph-release` verifies an existing release without rebuilding.
 - experimental CH query data: contraction hierarchies can be built for static shortest-path profiling, but safe-path requests keep A*/ALT unless the request has no hazards, no preferences, and `SafetyWeight=0`, because CH artifacts do not encode live risk or per-request comfort modifiers.
+- first-working CCH: when `Routing__UseCch=true` or `Routing__CchPackedArtifacts=true`, shard preprocessing builds a metric-independent CCH topology (nested dissection + fill-in) and packs it into `.acrg` artifacts plus a versioned `.cch.bin` sidecar. Query time **customizes** that packed topology with the current profile weights, optional closures, and hazard overlay, then runs a bidirectional overlay query. Default `UseCch` is **false**. Graphs above `Routing__RouteGraphMaxCchNodes` skip CCH (serving default 25k; documented regional cap 250k). This is still not UK-national CRP.
 
-## Why ALT First
+## Why ALT First, With CCH Behind a Flag
 
-CH/CCH/CRP are the long-term target for city and region scale. They need a larger graph build pipeline and careful customization for accessibility, hazards, closures, and profile-specific weights. ALT is the safe intermediate step for AccessCity's user-facing safe-path route decisions: it is deterministic, testable, works on directed graphs, preserves exact shortest-path results when the lower bound is admissible, and can be packed into the current shard artifact.
+CH/CCH/CRP are the long-term target for city and region scale. AccessCity now has a first working CCH path behind `Routing__UseCch` (default false) and packed artifacts behind `Routing__CchPackedArtifacts` (default false): metric-independent topology preprocess, persist in `.acrg` / `.cch.bin`, then per-query customization of profile weights plus optional closure/hazard overlays, without rebuilding the elimination order.
 
-The checked-in CH path is deliberately conservative. It now uses a directed bidirectional query with a reverse upward graph and expands shortcuts back into materialized graph edges, but `RoutingService` only uses it for static shortest-path requests. Dynamic safety routing still uses A*/ALT so hazards, `SafetyWeight`, and request preferences stay reproducible and auditable.
+This is **not** production CRP and **not** UK-national CRP. Nested dissection is geometric rather than KaHIP/InertialFlow, customization is single-threaded and in-memory, and the default 25k-node cap matches the current corridor-shard CH limit. Raise `Routing__RouteGraphMaxCchNodes` up to `CustomizableContractionHierarchy.RegionalNodeCap` (250k) for Greater London / West Midlands extracts; do not treat that as Great Britain national routing. ALT remains the safe default for user-facing safe-path decisions when both CCH flags stay false.
+
+The checked-in CH path is deliberately conservative. It now uses a directed bidirectional query with a reverse upward graph and expands shortcuts back into materialized graph edges, but `RoutingService` only uses it for static shortest-path requests unless CCH is enabled. Dynamic safety routing still uses A*/ALT by default so hazards, `SafetyWeight`, and request preferences stay reproducible and auditable. When `UseCch` is on, those same weights are applied during CCH customization instead of requiring a CH rebuild.
 
 The checked-in implementation computes ALT landmarks over the minimum traversal-time metric (`distance / 2.0m/s`). Runtime route cost is always at least that lower bound, so the heuristic does not change route decisions; it only reduces search work. Landmark distances are rounded to milliseconds and stored as `float` seconds; query-time lower-bound comparisons still promote to `double` and subtract a quantization safety margin, but the shard hot-load path does not double the landmark table footprint.
 
@@ -39,6 +42,25 @@ tools/profile-city-route-graph.sh
 ```
 
 The JSON result reports source graph size, source shard count, shard reuse ratio, uncompressed artifact size, binary Redis payload bytes, cold shard merge/preprocessing time, worker hot-load time from Redis payload restore, artifact pack time, artifact unpack time, p95 hot-load/unpack time, and a `qualityGatePassed` summary with concrete warnings. The script also writes a machine-readable report to `data/route-graph-artifacts/profile-report.json` by default.
+
+UK sidewalk-expanded graphs use the same offline profiler through `OsmWalkableGraphBuilder`:
+
+```bash
+# Greater London / West Midlands regional extract (default Greater London ~122 MB)
+tools/import-uk-sidewalk-graph.sh
+# or: REGION=west-midlands tools/profile-uk-route-graph.sh   # ~56 MB
+
+# 全英: resume-capable England PBF (~1.6 GB), plus the two regional extracts.
+# Still not UK-national CRP. Partial files stay as .part.
+tools/download-uk-osm.sh
+
+# Geofabrik Great Britain PBF (~2.0 GB) is opt-in, not the default 全英 path.
+REGION=great-britain DOWNLOAD_ONLY=1 tools/import-uk-sidewalk-graph.sh
+```
+
+The UK script raises `Routing__MaxRouteGraphEdges` and `Routing__RouteGraphMaxCchNodes` (regional 250k) for that run only. Production `appsettings.json` keeps the 20k edge default. Tests stay on the sidewalk fixture.
+
+The same Birmingham PBF is reused by `tools/prepare-osrm-foot.sh` to build a self-hosted OSRM **foot** graph under `data/osrm/` for `OsrmClient`. That path is independent of PostGIS shard artifacts; see [Self-hosted OSRM](OSRM_SELF_HOSTED.md).
 
 Quality gates are warning-only unless `Routing__RouteGraphProfileFailOnQualityGate=true` is set. Runtime also honors `Routing__RouteGraphMaxDistributedSnapshotBytes`: route graph bundles above that size stay in per-pod L1 memory and are not pushed into Redis/file write-through as large route-specific objects. Source shard artifacts can still be warmed from the manifest, so cross-city routes do not force every API replica to move a 10MB+ merged bundle through Redis.
 
@@ -108,5 +130,5 @@ For 1M+ DAU, the next substantial step is a dedicated city graph build artifact 
 
 1. Run the offline shard artifact build in CI/CD or a data pipeline, publish the `.acrg` directory and `manifest.json` to a shared volume/object store, then start API/worker pods with `RouteGraphFileArtifactStoreEnabled=true`.
 2. Store immutable graph/weight artifacts with explicit version ids, payload checksums, and readiness-gated worker warmup before traffic.
-3. Add a customization phase for accessibility costs, temporary closures, and hazard overlays.
-4. Move from ALT to CCH or CRP for larger city/region graphs once the weight customization model is stable.
+3. Add a customization phase for accessibility costs, temporary closures, and hazard overlays. CCH customization already does this on small in-memory shards when `UseCch=true`; the remaining work is persistent metric artifacts and parallel customization.
+4. Scale CCH/CRP beyond the 25k-node shard cap: better nested dissection, packed overlay weights in `.acrg`, and a versioned graph release that customizes without loading PostGIS.

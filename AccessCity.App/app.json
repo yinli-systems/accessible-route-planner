@@ -41,6 +41,13 @@
       "@maplibre/maplibre-react-native",
       "expo-sqlite",
       "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "AccessCity uses the camera on demand to describe what is in front of you. Photos stay on this device unless you attach one to a report.",
+          "photosPermission": "AccessCity uses photos you choose for hazard reports and Assist describe."
+        }
+      ],
       "expo-secure-store",
       "expo-web-browser"
     ],

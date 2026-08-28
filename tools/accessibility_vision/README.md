@@ -79,6 +79,40 @@ python evaluate_rampnet_detection.py \
 
 The evaluator reports point-detection AP, precision, recall, F1, image-level AP/AUROC/F1/ECE, latency p50/p95/p99, and per-city slices inferred from panorama coordinates (`nyc`, `portland`, `bend`). Use `--include-cities` / `--exclude-cities` to build city-shift checks, and keep `--synthetic-smoke` for CI or offline validation when Hugging Face is unreachable.
 
+### City-shift / UK-shift (honest protocol)
+
+UK is not in RampNet's training cities (NYC / Portland / Bend) and is not in the 2026 nine-city OOD benchmark. Do not invent a UK F1. Compute a real **city_shift** F1 on held-out non-training cities, and record UK as `blocked` until a labeled UK 360 split exists:
+
+```bash
+python eval_uk_shift.py \
+  --output ../../docs/vision-evaluation/latest/uk_shift.json \
+  --cache-dir ../../data/rampnet-uk-shift \
+  --model-dir models/rampnet-model
+
+python eval_uk_shift.py --dry-run \
+  --output ../../docs/vision-evaluation/latest/uk_shift.json
+
+python test_uk_shift_schema.py
+```
+
+`--dry-run` fails if `uk_shift.json` is still the empty `status: missing` / `f1: null` gap row, or if `0.7927` is presented as `uk_f1`. city_shift F1 is NYC/Portland/Bend OOD, not UK.
+
+### London 125 (UK F1 path, awaiting human review)
+
+UK F1 is only real after human verdicts on UK equirect 360 at 4096×2048 with miss scan. Until then the pipeline ships sampled IDs, RampNet detections, and empty/partial `verdicts.json` with `f1: null`.
+
+```bash
+# Token from https://www.mapillary.com/dashboard/developers (env or gitignored .env)
+export MAPILLARY_ACCESS_TOKEN='MLY|...'
+python enumerate_mapillary_london_panos.py --progress
+python build_london_rampnet_review.py
+python test_london_pipeline.py
+```
+
+Enumeration uses Mapillary **z14 vector tiles** and `is_pano`, then thins ~5–30 m (auto-labeler default 5 m). It will not call Graph `/images` with a Greater London bbox. Paper threshold 0.55 vs deployment 0.30 (default mining 0.30); both are stored when the cached RampNet weights run. Crop-VLM on peak crops is review-only (`forRouteDecision: false`) and never writes `RouteSafetyCost`.
+
+Do not claim multimodal SOTA. Do not copy city_shift 0.7927 into London or UK F1 fields.
+
 ## Full Evaluation Report
 
 Before promoting a checkpoint, run the unified evaluation runner. It orchestrates classifier/ensemble holdout metrics, RampNet-style detection, serving latency, release gates, and a Markdown/JSON report:
@@ -91,6 +125,7 @@ python run_full_accessibility_vision_eval.py \
   --checkpoint runs/projectsidewalk-rampnet-best-convnext-tiny-v7-ema-20260525T231819Z/best.pt \
   --serve-endpoint http://127.0.0.1:8095/v1/accessibility-vision/analyze \
   --rampnet-max-examples 512 \
+  --run-uk-shift \
   --strict
 ```
 
@@ -404,3 +439,20 @@ docker run --gpus all -p 8095:8095 \
 For ensemble serving in Docker or Kubernetes, set `VISION_MODEL_CHECKPOINTS` to a comma-separated checkpoint list and set `VISION_ENSEMBLE_METRICS` to the evaluator output JSON mounted alongside the checkpoints.
 
 In Kubernetes, `deploy/kubernetes/vision-deployment.yaml` defines a GPU-backed `accesscity-vision` service. The API config points `AiEnrichment__Provider=local-vision` at `http://accesscity-vision:8095`; the provider fails closed to review-only local rules if the model endpoint is unavailable.
+
+## VLM path (does not auto-write route costs)
+
+Development default is **local mlx-vlm**, not Gemini. See [Local multimodal](../../docs/LOCAL_MULTIMODAL.md).
+
+```bash
+pip install -r requirements-local-vlm.txt
+python local_vlm.py --download
+python serve_local_vlm.py --backend mlx --port 8096
+```
+
+`AiEnrichment__Provider=local-vlm` posts crops to `http://127.0.0.1:8096/v1/local-vlm/review` and returns `{ramp, tactile, surface, obstacle, confidence, abstain, explanation}`. Suggestions stay `forRouteDecision: false`. Writing `RouteSafetyCost` still goes through `RouteEdgeOverlayService` after human accept.
+
+`AiEnrichment__Provider=vlm` still calls OpenAI-compatible `/v1/chat/completions` (the same local server exposes that path). `AiEnrichment__AllowRouteDecisionInfluence` is an explicit unsafe override and defaults to false.
+
+This is **not UK F1** and **not a detector**. RampNet localises; the VLM reviews crops; ConvNeXt remains the calibrated classifier.
+

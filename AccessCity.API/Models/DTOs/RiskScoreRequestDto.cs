@@ -5,5 +5,6 @@ namespace AccessCity.API.Models.DTOs
         public double Lat { get; set; }
         public double Lng { get; set; }
         public double Radius { get; set; } = 500;
+        public string? Profile { get; set; }
     }
 }

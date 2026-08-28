@@ -146,7 +146,6 @@ public sealed class HotPathWarmupBackgroundService : BackgroundService
         CancellationToken cancellationToken)
     {
         var hazardQueries = serviceProvider.GetRequiredService<IHazardQueryService>();
-        var hazardSpatialIndex = serviceProvider.GetRequiredService<IHazardSpatialIndex>();
         var risk = serviceProvider.GetRequiredService<IRiskScoringService>();
         var riskCache = serviceProvider.GetRequiredService<IRiskScoreCacheService>();
         var radius = Math.Min(
@@ -155,22 +154,19 @@ public sealed class HotPathWarmupBackgroundService : BackgroundService
 
         foreach (var point in points)
         {
+            var hazards = await hazardQueries
+                .LoadHazardsNearPointAsync(point.Lat, point.Lng, radius, cancellationToken)
+                .ConfigureAwait(false);
             var cacheKey = riskCache.BuildKey(
-                $"risk-score:hazards-v{hazardSpatialIndex.Version}",
+                "risk-score",
                 point.Lat,
                 point.Lng,
-                radius);
+                radius,
+                hazards,
+                "standard");
             await riskCache.GetOrComputeAsync(
                 cacheKey,
-                async token =>
-                {
-                    var hazards = await hazardQueries
-                        .LoadHazardsNearPointAsync(point.Lat, point.Lng, radius, token)
-                        .ConfigureAwait(false);
-                    return await risk
-                        .EvaluateRiskAsync(point.Lat, point.Lng, radius, hazards)
-                        .ConfigureAwait(false);
-                },
+                _ => risk.EvaluateRiskAsync(point.Lat, point.Lng, radius, hazards),
                 cancellationToken).ConfigureAwait(false);
         }
     }

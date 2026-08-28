@@ -46,6 +46,10 @@ public sealed class ExternalDependencyGuard : IExternalDependencyGuard
                 state.OpenUntilUtc);
             _metrics.ExternalDependencyFallback(dependencyName, "circuit_open");
             _metrics.ExternalDependencyCompleted(dependencyName, "circuit_open", stopwatch.Elapsed.TotalMilliseconds);
+            _logger.LogWarning(
+                "Serving failure {ServingFailureKind} on {DependencyName} (fail-closed)",
+                ServingFailurePolicy.FromExternalDependency(dependencyName, "circuit_open"),
+                dependencyName);
             return fallback();
         }
 
@@ -58,6 +62,10 @@ public sealed class ExternalDependencyGuard : IExternalDependencyGuard
             RecordFailure(dependencyName, state);
             _metrics.ExternalDependencyFallback(dependencyName, "bulkhead_saturated");
             _metrics.ExternalDependencyCompleted(dependencyName, "bulkhead_saturated", stopwatch.Elapsed.TotalMilliseconds);
+            _logger.LogWarning(
+                "Serving failure {ServingFailureKind} on {DependencyName} (fail-closed)",
+                ServingFailurePolicy.FromExternalDependency(dependencyName, "bulkhead_saturated"),
+                dependencyName);
             return fallback();
         }
 
@@ -81,6 +89,10 @@ public sealed class ExternalDependencyGuard : IExternalDependencyGuard
             RecordFailure(dependencyName, state);
             _metrics.ExternalDependencyFallback(dependencyName, "timeout");
             _metrics.ExternalDependencyCompleted(dependencyName, "timeout", stopwatch.Elapsed.TotalMilliseconds);
+            _logger.LogWarning(
+                "Serving failure {ServingFailureKind} on {DependencyName} (fail-closed)",
+                ServingFailurePolicy.FromExternalDependency(dependencyName, "timeout"),
+                dependencyName);
             return fallback();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -96,6 +108,10 @@ public sealed class ExternalDependencyGuard : IExternalDependencyGuard
             RecordFailure(dependencyName, state);
             _metrics.ExternalDependencyFallback(dependencyName, "failure");
             _metrics.ExternalDependencyCompleted(dependencyName, "failure", stopwatch.Elapsed.TotalMilliseconds);
+            _logger.LogWarning(
+                "Serving failure {ServingFailureKind} on {DependencyName} (fail-closed)",
+                ServingFailurePolicy.FromExternalDependency(dependencyName, "failure"),
+                dependencyName);
             return fallback();
         }
         finally

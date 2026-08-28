@@ -20,6 +20,31 @@ public class RiskScoreCacheServiceTests
     }
 
     [Fact]
+    public void BuildKey_Includes_Hazard_Fingerprint_And_Profile()
+    {
+        using var provider = CreateProvider();
+        var cache = provider.GetRequiredService<IRiskScoreCacheService>();
+        var hazard = new HazardReport
+        {
+            Id = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+            Location = new NetTopologySuite.Geometries.Point(-1.8904, 52.4862) { SRID = 4326 },
+            Type = "pothole",
+            Status = HazardStatus.Reported,
+            ReportedAt = new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+
+        var withHazard = cache.BuildKey("risk-score", 52.4862, -1.8904, 500, new[] { hazard }, "standard");
+        var withSameHazardWheelchair = cache.BuildKey("risk-score", 52.4862, -1.8904, 500, new[] { hazard }, "manual-wheelchair");
+        var withoutHazard = cache.BuildKey("risk-score", 52.4862, -1.8904, 500, Array.Empty<HazardReport>(), "standard");
+        var routeAligned = RouteRequestFingerprint.RiskScoreContext(new[] { hazard }, "standard");
+
+        Assert.Contains(routeAligned, withHazard, StringComparison.Ordinal);
+        Assert.NotEqual(withHazard, withSameHazardWheelchair);
+        Assert.NotEqual(withHazard, withoutHazard);
+        Assert.Contains(RouteRequestFingerprint.AlgorithmVersion, withHazard, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task GetOrComputeAsync_ReusesCachedRiskScore()
     {
         using var provider = CreateProvider();

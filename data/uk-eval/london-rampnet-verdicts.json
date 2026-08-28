@@ -1,0 +1,15 @@
+{
+  "run_key": "london-mapillary-125",
+  "run_name": "london",
+  "source": "data/uk-eval/london-rampnet-records.jsonl",
+  "exported_at": "2026-08-28T08:10:40Z",
+  "status": "awaiting_human_review",
+  "review_resolution": "4096x2048",
+  "review_notes": {
+    "confidence": null,
+    "instructions": "Review every detection as correct / incorrect / duplicate / unsure and scan the whole pano for missed ramps. Use 4096×2048 (model resolution), never native Mapillary zoom. Do not invent F1."
+  },
+  "panos": {},
+  "protocol": "https://github.com/ProjectSidewalk/RampNet/blob/main/docs/adding_a_benchmark_city.md",
+  "f1": null
+}

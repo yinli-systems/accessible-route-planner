@@ -19,11 +19,16 @@ public sealed class RouteGraphStatusService : IRouteGraphStatusService
 
     private readonly AppDbContext _dbContext;
     private readonly IMemoryCache _memoryCache;
+    private readonly IRouteEdgeOverlayService _overlays;
 
-    public RouteGraphStatusService(AppDbContext dbContext, IMemoryCache memoryCache)
+    public RouteGraphStatusService(
+        AppDbContext dbContext,
+        IMemoryCache memoryCache,
+        IRouteEdgeOverlayService overlays)
     {
         _dbContext = dbContext;
         _memoryCache = memoryCache;
+        _overlays = overlays;
     }
 
     public async Task<RouteGraphCoverageStatus> GetStatusAsync(CancellationToken cancellationToken = default)
@@ -54,10 +59,11 @@ public sealed class RouteGraphStatusService : IRouteGraphStatusService
             })
             .FirstOrDefaultAsync(cancellationToken);
 
+        var overlayVersion = await _overlays.GetContentVersionAsync(cancellationToken);
         var hasCoverage = nodeCount > 0 && edgeCount > 0;
         var version = hasCoverage
-            ? $"osm:{latestRun?.Id ?? 0}:n{nodeCount}:e{edgeCount}"
-            : $"osm:empty:{latestRun?.Id ?? 0}";
+            ? $"osm:{latestRun?.Id ?? 0}:n{nodeCount}:e{edgeCount}:ov:{overlayVersion}"
+            : $"osm:empty:{latestRun?.Id ?? 0}:ov:{overlayVersion}";
 
         string? warning = null;
         if (!hasCoverage)

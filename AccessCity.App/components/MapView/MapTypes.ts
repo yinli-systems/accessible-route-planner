@@ -44,11 +44,17 @@ export type ReportHazardType =
   | 'unsafe_crossing'
   | 'other';
 
+export type RoutingProfile = 'standard' | 'manual-wheelchair' | 'power-wheelchair' | 'stroller';
+
 export type RouteFilters = {
+  routingProfile: RoutingProfile;
+  avoidStairs: boolean;
   avoidSteepHills: boolean;
   wheelchairAccessible: boolean;
   avoidReportedHazards: boolean;
   preferWellLitStreets: boolean;
+  preferCurbRamps: boolean;
+  preferSmoothSurface: boolean;
   minSafetyScore: number;
   maxSafetyScore: number;
 };

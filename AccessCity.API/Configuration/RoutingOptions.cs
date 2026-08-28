@@ -55,6 +55,14 @@ public sealed class RoutingOptions
     public int RouteGraphMaxAltPreprocessedNodes { get; set; } = 25_000;
     public bool RouteGraphContractionHierarchyEnabled { get; set; }
     public int RouteGraphMaxContractionHierarchyNodes { get; set; } = 25_000;
+    public bool UseCch { get; set; }
+    /// <summary>
+    /// Pack/unpack metric-independent CCH topology in <c>.acrg</c> artifacts and
+    /// <c>.cch.bin</c> sidecars. Query-time customization uses the packed topology
+    /// when the files exist. Default is false; this is not UK-national CRP.
+    /// </summary>
+    public bool CchPackedArtifacts { get; set; }
+    public int RouteGraphMaxCchNodes { get; set; } = 25_000;
     public bool RouteGraphReleaseBuildAndExit { get; set; }
     public bool RouteGraphReleaseValidateAndExit { get; set; }
     public double? RouteGraphReleaseMinLon { get; set; }

@@ -70,9 +70,55 @@ The new city/domain gate shows the real promotion risk: global macro F1 looks st
 
 The real RampNet detector was not fully evaluated on this run because the GPU host could not reach Hugging Face and the official RampNet model/data were not present in the local cache. The smoke detector run passed, but it is only a pipeline check and must not be reported as production accuracy.
 
+## City-shift / UK-shift (2026-08-28)
+
+Hugging Face is reachable on this workstation. The official `projectsidewalk/rampnet-model` checkpoint (90.1M params) was downloaded and loaded on Apple M5 Max MPS. There is **no labelled UK RampNet split**, so UK F1 stays `null` — not invented.
+
+What *was* measured is **city_shift** on the 2026 post-publication OOD benchmark (`projectsidewalk/rampnet-benchmark` records config, human verdicts). That number is **not UK**:
+
+| Item | Value |
+| --- | ---: |
+| Train domains | NYC, Portland, Bend |
+| Test domains (exclude Bend) | Annapolis, Budapest D5, Clovis, Gainesville, Morgantown, Paterson, Richmond, São Paulo |
+| 9-city list includes UK? | no |
+| n (panos) | 999 |
+| Point-detection F1 | 0.7927 |
+| Precision | 0.9407 |
+| Recall | 0.6850 |
+| ECE | 0.1321 |
+| Unbiased F1 (drop `top` panos) | 0.7624 |
+| Worst slice | Budapest D5 F1 0.6385 (unbiased 0.6044; GT low-confidence) |
+| In-domain Bend reference (not shift) | F1 0.8450, n=110 |
+| Smoke vs real | real |
+| Hardware | Apple M5 Max, MPS, Python 3.9.6, torch 2.8.0, no CUDA |
+| UK F1 | `null` until London 125 human review |
+| London 125 | Mapillary z14 add-a-city sample; `london_mapillary_125.f1` is null |
+
+The UK F1 path is `tools/accessibility_vision/enumerate_mapillary_london_panos.py` (z14 tiles, not Graph `/images` with a Greater London bbox) plus `build_london_rampnet_review.py`. Review at 4096×2048 with miss scan. Crop-VLM proposals stay `forRouteDecision: false`. This is not a multimodal SOTA claim.
+
+Historical k6 145k requests / safe-path p95 167 ms is **not** national UK CCH.
+
+Reproduce:
+
+```bash
+python3 tools/accessibility_vision/eval_uk_shift.py \
+  --output docs/vision-evaluation/latest/uk_shift.json \
+  --cache-dir data/rampnet-uk-shift \
+  --model-dir tools/accessibility_vision/models/rampnet-model
+
+python3 tools/accessibility_vision/eval_uk_shift.py --dry-run \
+  --output docs/vision-evaluation/latest/uk_shift.json
+
+python3 tools/accessibility_vision/test_uk_shift_schema.py
+python3 tools/accessibility_vision/test_london_pipeline.py
+python3 tools/accessibility_vision/enumerate_mapillary_london_panos.py --help
+python3 tools/accessibility_vision/build_london_rampnet_review.py
+```
+
 ## Artifacts
 
 - `full_evaluation_real_attempt.json`
 - `full_evaluation_real_attempt.md`
 - `full_evaluation_smoke.json`
 - `full_evaluation_smoke.md`
+- `uk_shift.json`

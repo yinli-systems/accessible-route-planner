@@ -37,6 +37,8 @@ public class SchemaAlignmentTests : IClassFixture<AccessCityApiFactory>
         Assert.True(await IndexExistsAsync(connection, "IX_infrastructure_assets_last_observed_at"));
         Assert.True(await TableExistsAsync(connection, "accessibility_verification_submissions"));
         Assert.True(await IndexExistsAsync(connection, "IX_accessibility_verifications_asset_status_submitted"));
+        Assert.True(await TableExistsAsync(connection, "route_edge_overlays"));
+        Assert.True(await IndexExistsAsync(connection, "IX_route_edge_overlays_from_to"));
     }
 
     private static async Task<bool> TableExistsAsync(NpgsqlConnection connection, string tableName)

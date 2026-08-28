@@ -46,6 +46,7 @@ public sealed class RouteGraphRepository : IRouteGraphRepository
     private readonly IConnectionMultiplexer? _redis;
     private readonly IHotPathDbContextFactory? _hotPathDbContextFactory;
     private readonly IRouteGraphArtifactStore _artifactStore;
+    private readonly IRouteEdgeOverlayService? _routeEdgeOverlays;
     private static readonly JsonSerializerOptions SnapshotJsonOptions = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
@@ -61,7 +62,8 @@ public sealed class RouteGraphRepository : IRouteGraphRepository
         ILogger<RouteGraphRepository> logger,
         IRouteGraphArtifactStore artifactStore,
         IConnectionMultiplexer? redis = null,
-        IHotPathDbContextFactory? hotPathDbContextFactory = null)
+        IHotPathDbContextFactory? hotPathDbContextFactory = null,
+        IRouteEdgeOverlayService? routeEdgeOverlays = null)
     {
         _dbContext = dbContext;
         _cache = cache;
@@ -73,6 +75,18 @@ public sealed class RouteGraphRepository : IRouteGraphRepository
         _artifactStore = artifactStore;
         _redis = redis;
         _hotPathDbContextFactory = hotPathDbContextFactory;
+        _routeEdgeOverlays = routeEdgeOverlays;
+    }
+
+    private async Task ApplyOverlaysAsync(RouteGraphData graphData, CancellationToken cancellationToken)
+    {
+        if (!graphData.HasCoverage || _routeEdgeOverlays is null)
+        {
+            return;
+        }
+
+        var overlays = await _routeEdgeOverlays.GetActiveAsync(cancellationToken);
+        _routeEdgeOverlays.ApplyToGraph(graphData, overlays);
     }
 
     public async Task<RouteGraphData> LoadGraphAsync(
@@ -159,6 +173,7 @@ public sealed class RouteGraphRepository : IRouteGraphRepository
         var distributed = await TryGetDistributedSnapshotAsync(cacheKey, cancellationToken);
         if (distributed is not null)
         {
+            await ApplyOverlaysAsync(distributed, cancellationToken);
             _cache.Set(cacheKey, distributed, ttl);
             return distributed;
         }
@@ -183,6 +198,7 @@ public sealed class RouteGraphRepository : IRouteGraphRepository
         var graphData = MergeGraphShards(shards, cacheKey, edgeLimit);
         if (graphData.HasCoverage)
         {
+            await ApplyOverlaysAsync(graphData, cancellationToken);
             _cache.Set(cacheKey, graphData, ttl);
             await TrySetDistributedSnapshotAsync(cacheKey, graphData, ttl, cancellationToken);
         }
@@ -205,6 +221,7 @@ public sealed class RouteGraphRepository : IRouteGraphRepository
         var distributed = await TryGetDistributedSnapshotAsync(cacheKey, cancellationToken);
         if (distributed is not null)
         {
+            await ApplyOverlaysAsync(distributed, cancellationToken);
             _cache.Set(cacheKey, distributed, ttl);
             return distributed;
         }
@@ -212,6 +229,7 @@ public sealed class RouteGraphRepository : IRouteGraphRepository
         var fileArtifact = await TryLoadGraphRegionFromManifestAsync(region, edgeLimit, cacheKey, ttl, cancellationToken);
         if (fileArtifact is not null)
         {
+            await ApplyOverlaysAsync(fileArtifact, cancellationToken);
             _cache.Set(cacheKey, fileArtifact, ttl);
             await TrySetDistributedSnapshotAsync(cacheKey, fileArtifact, ttl, cancellationToken);
             return fileArtifact;
@@ -220,6 +238,7 @@ public sealed class RouteGraphRepository : IRouteGraphRepository
         var graphData = await LoadGraphRegionWithDistributedCoalescingAsync(region, edgeLimit, cacheKey, ttl, cancellationToken);
         if (graphData.HasCoverage)
         {
+            await ApplyOverlaysAsync(graphData, cancellationToken);
             _cache.Set(cacheKey, graphData, ttl);
             await TrySetDistributedSnapshotAsync(cacheKey, graphData, ttl, cancellationToken);
         }
@@ -304,6 +323,7 @@ public sealed class RouteGraphRepository : IRouteGraphRepository
                 continue;
             }
 
+            await ApplyOverlaysAsync(graphData, cancellationToken);
             _cache.Set(shard.CacheKey, graphData, ttl);
             shards.Add(graphData);
         }

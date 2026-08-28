@@ -30,6 +30,7 @@ public static class RoutingModule
         services.AddScoped<IRouteGraphStatusService, RouteGraphStatusService>();
         services.AddScoped<IRouteCacheService, RouteCacheService>();
         services.AddScoped<IRouteOptionsCacheService, RouteOptionsCacheService>();
+        services.AddScoped<IRouteEdgeOverlayService, RouteEdgeOverlayService>();
         services.AddScoped<IHazardQueryService, HazardQueryService>();
 
         services.AddScoped<RoutingService>();

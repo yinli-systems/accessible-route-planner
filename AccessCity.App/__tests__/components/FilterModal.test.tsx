@@ -4,10 +4,14 @@ import FilterModal from '@/components/MapView/FilterModal';
 import type { RouteFilters } from '@/components/MapView/MapTypes';
 
 const baseFilters: RouteFilters = {
+  routingProfile: 'standard',
+  avoidStairs: false,
   avoidSteepHills: false,
   wheelchairAccessible: false,
   avoidReportedHazards: false,
   preferWellLitStreets: false,
+  preferCurbRamps: false,
+  preferSmoothSurface: false,
   minSafetyScore: 10,
   maxSafetyScore: 90,
 };
@@ -16,17 +20,19 @@ describe('FilterModal', () => {
   it('calls toggle, apply, reset, and safety steppers', () => {
     const onClose = jest.fn();
     const onToggleFilter = jest.fn();
+    const onCycleRoutingProfile = jest.fn();
     const onAdjustMinSafety = jest.fn();
     const onAdjustMaxSafety = jest.fn();
     const onApply = jest.fn();
     const onReset = jest.fn();
 
-    const { getByText, getAllByText } = render(
+    const { getByText, getAllByText, getByLabelText } = render(
       <FilterModal
         visible
         routeFilters={baseFilters}
         onClose={onClose}
         onToggleFilter={onToggleFilter}
+        onCycleRoutingProfile={onCycleRoutingProfile}
         onAdjustMinSafety={onAdjustMinSafety}
         onAdjustMaxSafety={onAdjustMaxSafety}
         onApply={onApply}
@@ -36,6 +42,9 @@ describe('FilterModal', () => {
 
     fireEvent.press(getByText('Avoid steep hills'));
     expect(onToggleFilter).toHaveBeenCalledWith('avoidSteepHills');
+
+    fireEvent.press(getByLabelText('Cycle routing profile'));
+    expect(onCycleRoutingProfile).toHaveBeenCalled();
 
     fireEvent.press(getByText('Apply'));
     expect(onApply).toHaveBeenCalled();

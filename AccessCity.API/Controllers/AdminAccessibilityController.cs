@@ -26,8 +26,10 @@ public sealed class AdminAccessibilityController : ControllerBase
     }
 
     /// <summary>
-    /// Applies a reviewed field verification to the infrastructure accessibility profile.
-    /// This updates POI/facility metadata only; route graph edge costs remain deterministic.
+    /// Applies a reviewed field verification to the infrastructure accessibility profile
+    /// and, when path/obstacle attributes are present, writes a route-edge overlay that
+    /// affects routing costs on the next graph load. Unaccepted inference still cannot
+    /// change edge costs.
     /// </summary>
     [HttpPost("{submissionId:guid}/apply")]
     [ProducesResponseType(typeof(AccessibilityVerificationResponse), StatusCodes.Status200OK)]

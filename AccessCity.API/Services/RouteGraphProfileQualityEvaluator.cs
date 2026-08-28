@@ -87,6 +87,16 @@ public static class RouteGraphProfileQualityEvaluator
             warnings,
             $"only {response.PersistedShardArtifactCount}/{response.SourceShardCount} source shards were persisted");
 
+        var accessibilityViolations = routes
+            .SelectMany(route => route.AccessibilityConstraintViolations.Select(violation => $"{route.Name}: {violation}"))
+            .ToArray();
+        warnings.AddRange(accessibilityViolations);
+        response.AccessibilityConstraintViolationCount = accessibilityViolations.Length;
+        AddIf(
+            accessibilityViolations.Length > 0,
+            warnings,
+            $"{accessibilityViolations.Length} accessibility constraint violation(s) on the profiled graph");
+
         response.QualityGateWarnings = warnings;
         response.QualityGatePassed = warnings.Count == 0;
         return response;

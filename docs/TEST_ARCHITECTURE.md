@@ -32,6 +32,12 @@
 
 **Mock Strategy**: Uses [Moq](https://github.com/moq/moq4) for interface isolation. External APIs (`IUkPoliceDataClient`, `ILiveHazardClient`, `IEnvironmentalDataClient`) are mocked to ensure determinism. Cache hit/miss behavior is verified with real `MemoryCache`.
 
+### Lab evals (docker-free)
+
+`[Trait("Category", "LabEval")]` / `--filter Category=LabEval` is the clone-and-respect gate. It runs without Postgres or Docker: fixture routing constraints, overlay fail-closed tests, OSRM production URL policy, CCH pack/customize tests, sidewalk expansion, architecture source guards, VLM overlay fail-closed tests, and the explanation grader. GitHub Actions job name: `lab-evals`. Snapshot: `docs/route-eval/latest/`.
+
+The full PostGIS integration suite is still in the repo. CI gates it (`continue-on-error` / `allow_failure`) so a recruiter is not looking at 185 connection-refused failures.
+
 ### Integration Tests (medium speed)
 
 | File | What It Tests | Dependencies |

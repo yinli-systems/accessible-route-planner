@@ -46,6 +46,21 @@ describe('routingService', () => {
     });
   });
 
+  it('remaps a walking UI profile to the API standard slug', async () => {
+    jest.mocked(api.post).mockResolvedValue({ path: [] } as never);
+
+    await routingService.getSafePath({
+      ...routeRequest,
+      profile: 'walking',
+    });
+
+    expect(api.post).toHaveBeenCalledWith(
+      '/routing/safe-path',
+      expect.objectContaining({ profile: 'standard' }),
+      { skipAuth: true },
+    );
+  });
+
   it('requests hazard blend risk with coordinate query params', async () => {
     jest.mocked(api.get).mockResolvedValue({ overallRisk: 0.4 } as never);
 

@@ -1,13 +1,24 @@
 using AccessCity.API.Services;
 using AccessCity.API.Services.External;
+using Microsoft.Extensions.Hosting;
 
 namespace AccessCity.API.Modules;
 
 public static class ExternalApisModule
 {
-    public static IServiceCollection AddExternalApisModule(this IServiceCollection services, IConfiguration configuration)
+    public static IServiceCollection AddExternalApisModule(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment? hostEnvironment = null)
     {
         services.AddSingleton<IExternalDependencyGuard, ExternalDependencyGuard>();
+
+        OsrmEndpoint.ValidateConfiguredBaseUrl(
+            configuration["ExternalApis:Osrm:BaseUrl"],
+            hostEnvironment?.EnvironmentName
+                ?? configuration["ASPNETCORE_ENVIRONMENT"]
+                ?? configuration["DOTNET_ENVIRONMENT"],
+            configuration.GetValue("ExternalApis:Osrm:AllowPublicDemo", false));
 
         var osrmTimeout = TimeSpan.FromSeconds(Math.Max(1, configuration.GetValue("ExternalApis:Osrm:TimeoutSeconds", 3)));
         var overpassTimeout = TimeSpan.FromSeconds(configuration.GetValue("ExternalApis:Overpass:TimeoutSeconds", 5));

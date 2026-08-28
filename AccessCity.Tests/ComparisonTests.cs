@@ -1,14 +1,14 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using AccessCity.API.Data;
 using AccessCity.API.Models;
-using Microsoft.Extensions.DependencyInjection;
-using NetTopologySuite.Geometries;
-using Xunit;
 using Xunit.Abstractions;
 
 namespace AccessCity.Tests;
 
+/// <summary>
+/// Google comparison is either skipped (no API key) or checked against a recorded
+/// golden polyline fixture. These tests never pretend to have called Google.
+/// </summary>
 public class ComparisonTests : IClassFixture<AccessCityApiFactory>
 {
     private readonly AccessCityApiFactory _factory;
@@ -26,57 +26,91 @@ public class ComparisonTests : IClassFixture<AccessCityApiFactory>
     }
 
     [Fact]
-    public async Task CompareWithGoogleMaps_Birmingham_NewSt_To_Bullring()
+    public async Task AccessCity_NewSt_To_Bullring_MatchesRecordedGoogleMapsGoldenPolyline()
     {
+        var golden = GoogleMapsGoldenPolyline.LoadNewStBullring();
+        Assert.Contains("recorded", golden.Label, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not a live", golden.Label, StringComparison.OrdinalIgnoreCase);
+
         var client = await _factory.CreateAuthenticatedClientAsync();
-
-        // 1. Setup a "Construction" hazard on the direct path (Dudley St area)
-        using (var scope = _factory.Services.CreateScope())
+        var request = new
         {
-            var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            dbContext.Hazards.Add(new HazardReport
-            {
-                Id = Guid.NewGuid(),
-                Location = new Point(-1.8966, 52.4776) { SRID = 4326 }, // Dudley St area
-                Type = "construction",
-                Description = "Major roadworks blocking the direct path",
-                Status = HazardStatus.Reported,
-                ReportedAt = DateTime.UtcNow
-            });
-            await dbContext.SaveChangesAsync();
-        }
-
-        // 2. Request Safe Path (Standard User)
-        var requestStandard = new
-        {
-            Start = new { X = -1.8989, Y = 52.4777 }, // New St
-            End = new { X = -1.8943, Y = 52.4776 },   // Bullring
+            Start = new { X = golden.Start.Lng, Y = golden.Start.Lat },
+            End = new { X = golden.End.Lng, Y = golden.End.Lat },
             Profile = "standard",
-            SafetyWeight = 0.8
+            SafetyWeight = 0.0
         };
 
-        var respStandard = await client.PostAsJsonAsync("/api/v1/routing/safe-path", requestStandard, JsonOptions);
-        respStandard.EnsureSuccessStatusCode();
-        var resultStandard = await respStandard.Content.ReadFromJsonAsync<RouteResponse>(JsonOptions);
+        var response = await client.PostAsJsonAsync("/api/v1/routing/safe-path", request, JsonOptions);
+        response.EnsureSuccessStatusCode();
+        var accessCity = await response.Content.ReadFromJsonAsync<RouteResponse>(JsonOptions);
+        Assert.NotNull(accessCity);
 
-        _output.WriteLine($"Standard Route: Distance={resultStandard!.Distance}m, Warnings={resultStandard.Warnings.Count}");
+        _output.WriteLine(
+            $"AccessCity {accessCity!.Distance:F0}m vs recorded Google Maps fixture {golden.DistanceMetres:F0}m " +
+            $"(source={golden.Source}). This is not a live Google Directions call.");
 
-        // 3. Request Safe Path (Wheelchair User)
-        var requestWheelchair = new
+        RouteGeometryAssertions.AssertPlausibleWalkingGeometry(
+            accessCity,
+            golden.Start.Lng,
+            golden.Start.Lat,
+            golden.End.Lng,
+            golden.End.Lat);
+
+        var maxDistance = Math.Max(golden.DistanceMetres * 1.6, golden.DistanceMetres + 120);
+        var minDistance = golden.DistanceMetres * 0.7;
+        Assert.InRange(accessCity.Distance, minDistance, maxDistance);
+    }
+}
+
+public sealed class GoogleMapsComparisonHonestyTests
+{
+    [Fact(Skip = "No live Google Maps Directions client in this suite. Geometry is checked against Fixtures/google-maps-newst-bullring.golden.json (recorded polyline fixture, not a live API call). Live comparison would also require GOOGLE_MAPS_API_KEY.")]
+    public void LiveGoogleMapsComparison_IsSkipped_WithoutApiKey()
+    {
+    }
+
+    [Fact]
+    public void RecordedGoldenPolyline_IsLabeledAsFixtureNotLiveApi()
+    {
+        var golden = GoogleMapsGoldenPolyline.LoadNewStBullring();
+        Assert.Equal("google-maps-walking-directions-recorded-fixture", golden.Source);
+        Assert.Contains("recorded", golden.Label, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("live api call", golden.Label, StringComparison.OrdinalIgnoreCase);
+        Assert.True(golden.Coordinates.Count >= 2);
+        Assert.InRange(golden.DistanceMetres, 300, 600);
+    }
+}
+
+internal static class GoogleMapsGoldenPolyline
+{
+    public static GoldenRoute LoadNewStBullring()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "google-maps-newst-bullring.golden.json");
+        Assert.True(File.Exists(path), $"Golden polyline fixture missing at {path}");
+        var json = File.ReadAllText(path);
+        var golden = JsonSerializer.Deserialize<GoldenRoute>(json, new JsonSerializerOptions
         {
-            Start = new { X = -1.8989, Y = 52.4777 },
-            End = new { X = -1.8943, Y = 52.4776 },
-            Profile = "manual-wheelchair",
-            SafetyWeight = 0.5
-        };
+            PropertyNameCaseInsensitive = true
+        });
+        Assert.NotNull(golden);
+        return golden!;
+    }
 
-        var respWheelchair = await client.PostAsJsonAsync("/api/v1/routing/safe-path", requestWheelchair, JsonOptions);
-        respWheelchair.EnsureSuccessStatusCode();
-        var resultWheelchair = await respWheelchair.Content.ReadFromJsonAsync<RouteResponse>(JsonOptions);
+    public sealed class GoldenRoute
+    {
+        public string Label { get; set; } = "";
+        public string Source { get; set; } = "";
+        public string RouteName { get; set; } = "";
+        public double DistanceMetres { get; set; }
+        public GoldenPoint Start { get; set; } = new();
+        public GoldenPoint End { get; set; } = new();
+        public List<double[]> Coordinates { get; set; } = new();
+    }
 
-        _output.WriteLine($"Wheelchair Route: Distance={resultWheelchair!.Distance}m, Safety={resultWheelchair.SafetyScore}");
-
-        Assert.NotNull(resultStandard);
-        Assert.NotNull(resultWheelchair);
+    public sealed class GoldenPoint
+    {
+        public double Lat { get; set; }
+        public double Lng { get; set; }
     }
 }

@@ -11,7 +11,8 @@ public static class RouteGraphArtifactCodec
 {
     public const string SchemaVersion = "packed-route-graph-v3";
     private static readonly byte[] BinaryMagic = "ACRG"u8.ToArray();
-    private const byte BinaryPayloadVersion = 1;
+    private const byte BinaryPayloadVersion = 2;
+    private const byte MinBinaryPayloadVersion = 1;
     private const int NullStringIndex = -1;
     private const int MaxBinaryStringTableEntries = 16_384;
     private const int MaxBinarySourceShardKeys = 65_536;
@@ -90,7 +91,8 @@ public static class RouteGraphArtifactCodec
             graphData.SpatialBucketSizeDegrees,
             PackPreprocessing(graphData, nodes),
             packedNodes.ToArray(),
-            packedEdges.ToArray());
+            packedEdges.ToArray(),
+            CchTopologyCodec.Pack(graphData.CchTopology));
     }
 
     public static RouteGraphData Unpack(PackedRouteGraphArtifact artifact)
@@ -161,6 +163,7 @@ public static class RouteGraphArtifactCodec
             SpatialBucketSizeDegrees = artifact.SpatialBucketSizeDegrees
         };
         graphData.Preprocessing = UnpackPreprocessing(artifact.Preprocessing, artifact.Nodes);
+        graphData.CchTopology = CchTopologyCodec.Unpack(artifact.CchTopology);
         RouteGraphSpatialIndex.BuildSpatialBuckets(graphData);
         return graphData;
     }
@@ -422,6 +425,8 @@ public static class RouteGraphArtifactCodec
             writer.Write(edge.StrollerTraversalSeconds);
             WriteCoordinates(writer, edge.Geometry);
         }
+
+        CchTopologyCodec.WriteOptional(writer, artifact.CchTopology);
     }
 
     private static PackedRouteGraphArtifact ReadBinaryArtifact(BinaryReader reader)
@@ -433,7 +438,7 @@ public static class RouteGraphArtifactCodec
         }
 
         var version = reader.ReadByte();
-        if (version != BinaryPayloadVersion)
+        if (version < MinBinaryPayloadVersion || version > BinaryPayloadVersion)
         {
             throw new InvalidDataException($"Unsupported route graph binary payload version {version}.");
         }
@@ -491,6 +496,8 @@ public static class RouteGraphArtifactCodec
                 ReadCoordinates(reader));
         }
 
+        var cchTopology = version >= 2 ? CchTopologyCodec.ReadOptional(reader) : null;
+
         return new PackedRouteGraphArtifact(
             schemaVersion,
             edgeCostVersion,
@@ -502,7 +509,8 @@ public static class RouteGraphArtifactCodec
             spatialBucketSizeDegrees,
             preprocessing,
             nodes,
-            edges);
+            edges,
+            cchTopology);
     }
 
     private static void WriteStringTable(
@@ -760,6 +768,14 @@ public static class RouteGraphArtifactCodec
             sizeof(long)
             + sizeof(int) * 2L
             + (landmark.FromLandmarkSeconds.LongLength + landmark.ToLandmarkSeconds.LongLength) * sizeof(float)) ?? 0L;
+        var cchBytes = artifact.CchTopology is null
+            ? 0L
+            : sizeof(int) * 8L
+              + artifact.CchTopology.Rank.LongLength * sizeof(int)
+              + artifact.CchTopology.IndexToNodeId.LongLength * sizeof(long)
+              + artifact.CchTopology.OverlayEdges.LongLength * sizeof(int) * 2L
+              + artifact.CchTopology.LowerTriangles.LongLength * sizeof(int) * 6L
+              + artifact.CchTopology.OriginalArcs.LongLength * sizeof(int) * 3L;
         var coordinateBytes = artifact.Edges.Sum(edge =>
             sizeof(int) + (edge.Geometry?.LongLength ?? 0) * sizeof(double) * 2L);
         var estimated = 512L
@@ -767,6 +783,7 @@ public static class RouteGraphArtifactCodec
                         + artifact.Nodes.LongLength * 40
                         + artifact.Edges.LongLength * 128
                         + preprocessingBytes
+                        + cchBytes
                         + coordinateBytes;
         return (int)Math.Clamp(estimated, 1024L, int.MaxValue);
     }
@@ -844,7 +861,8 @@ public sealed record PackedRouteGraphArtifact(
     double SpatialBucketSizeDegrees,
     PackedRouteGraphPreprocessing? Preprocessing,
     PackedRouteGraphNode[] Nodes,
-    PackedRouteGraphEdge[] Edges);
+    PackedRouteGraphEdge[] Edges,
+    PackedCchTopology? CchTopology = null);
 
 public sealed record PackedRouteGraphPreprocessing(
     string Algorithm,

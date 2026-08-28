@@ -1,4 +1,5 @@
 import * as Speech from 'expo-speech';
+import { AccessibilityInfo } from 'react-native';
 
 const LEAD_METRES = 48;
 const RATE = 0.92;
@@ -32,30 +33,38 @@ export function runVoiceGuidance(
   lat: number,
   lng: number,
   steps: VoiceStep[],
-  lastSpokenRef: { current: number }
-): void {
-  if (!steps.length) return;
+  lastSpokenRef: { current: number },
+  options?: { silent?: boolean }
+): VoiceStep | null {
+  if (!steps.length) return null;
+
+  const speakOrAnnounce = (text: string) => {
+    if (!text) return;
+    if (!options?.silent) {
+      Speech.stop();
+      Speech.speak(text, { rate: RATE, language: LANGUAGE });
+    }
+    AccessibilityInfo.announceForAccessibility(text);
+  };
 
   if (lastSpokenRef.current === -1) {
-    Speech.stop();
-    Speech.speak(steps[0].instruction.trim(), { rate: RATE, language: LANGUAGE });
+    const first = steps[0];
+    speakOrAnnounce(first.instruction.trim());
     lastSpokenRef.current = 0;
-    return;
+    return first;
   }
 
   for (let i = lastSpokenRef.current + 1; i < steps.length; i++) {
     const step = steps[i];
     const d = distMetres(lat, lng, step.toLat, step.toLng);
     if (d <= LEAD_METRES && step.instruction.trim()) {
-      Speech.stop();
-      Speech.speak(step.instruction.trim(), {
-        rate: RATE,
-        language: LANGUAGE,
-      });
+      speakOrAnnounce(step.instruction.trim());
       lastSpokenRef.current = i;
-      return;
+      return step;
     }
   }
+
+  return null;
 }
 
 export function stopVoiceGuidance(): void {

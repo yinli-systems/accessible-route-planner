@@ -132,8 +132,9 @@ namespace AccessCity.API.Services
         }
 
         /// <summary>
-        /// Fast synchronous version for per-edge scoring during A* search.
-        /// Skips the async weather call and uses cached weather data.
+        /// Fast synchronous version for the ai-risk-score endpoint.
+        /// Route search and OSRM rescoring use <see cref="RouteSafetyCost"/> instead
+        /// so live time/weather signals cannot split-brain graph vs alternative ranking.
         /// </summary>
         public double QuickPredictiveRisk(
             double lat, double lon,

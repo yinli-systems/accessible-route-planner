@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "accesscity-london-mapillary-125.v1",
+  "n": 0,
+  "protocol": "https://github.com/ProjectSidewalk/RampNet/blob/main/docs/adding_a_benchmark_city.md",
+  "sampleBasis": "none",
+  "seed": 20260828,
+  "groups": {
+    "top": [],
+    "random": [],
+    "empty": []
+  },
+  "ids": [],
+  "note": "No London catalog. Run enumerate_mapillary_london_panos.py with a token.",
+  "threshold": {
+    "paper": 0.55,
+    "deployment": 0.3,
+    "default": 0.3
+  }
+}

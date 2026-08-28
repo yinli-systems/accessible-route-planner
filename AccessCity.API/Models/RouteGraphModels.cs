@@ -49,6 +49,7 @@ public sealed class RouteGraphData
     public Dictionary<(int X, int Y), List<long>> SpatialBuckets { get; } = new();
     public RouteGraphPreprocessingData? Preprocessing { get; set; }
     public ContractionHierarchySet? ContractionHierarchies { get; set; }
+    public CchTopology? CchTopology { get; set; }
     public double SpatialBucketSizeDegrees { get; init; } = 0.001;
     public string? ShardKey { get; init; }
     public IReadOnlyList<string> SourceShardKeys { get; init; } = Array.Empty<string>();

@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import SignupScreen from '@/app/signup';
 import { renderWithAuthProvider } from '../testUtils';
 import { authService } from '@/services/auth.service';
+import * as hazardTiles from '@/components/MapView/hazardTiles';
 
 jest.mock('@/services/auth.service', () => ({
   authService: {
@@ -74,5 +75,12 @@ describe('SignupScreen', () => {
     const { getByText } = render(renderWithAuthProvider(<SignupScreen />));
     fireEvent.press(getByText('Log In'));
     expect(router.push).toHaveBeenCalledWith('/login');
+  });
+
+  it('does not invoke the tile URL builder on the signup route', () => {
+    const spy = jest.spyOn(hazardTiles, 'buildHazardTileUrlTemplate');
+    render(renderWithAuthProvider(<SignupScreen />));
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

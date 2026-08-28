@@ -9,12 +9,9 @@ using NetTopologySuite.Geometries;
 namespace AccessCity.Tests;
 
 /// <summary>
-/// Route quality benchmark suite that verifies routing correctness against
-/// curated ground-truth test cases. Each benchmark validates:
-/// 1. Accessibility constraint compliance (stairs, barriers, kerb height)
-/// 2. Path optimality (distance within expected delta of direct line)
-/// 3. Profile-specific routing differences
-/// 4. CH vs A* equivalence when contraction hierarchies are enabled
+/// HTTP/integration route-quality checks plus CH unit tests.
+/// Accessibility constraint execution against <c>benchmark-routes.json</c> lives in
+/// <see cref="RouteAccessibilityConstraintTests"/> (in-memory OSM fixture, graph edge tags).
 /// </summary>
 [Collection("Integration")]
 public class RouteQualityBenchmarkTests : IClassFixture<AccessCityApiFactory>
@@ -52,8 +49,8 @@ public class RouteQualityBenchmarkTests : IClassFixture<AccessCityApiFactory>
 
         var response = await client.PostAsJsonAsync("/api/v1/routing/safe-path", new
         {
-            Start = new { Lat = 52.4835, Lng = -1.8885 },
-            End = new { Lat = 52.4862, Lng = -1.8904 },
+            Start = new { Lat = 52.48000, Lng = -1.90000 },
+            End = new { Lat = 52.48040, Lng = -1.90000 },
             Profile = "manual-wheelchair",
             Preferences = new[] { "avoid-stairs" }
         }, JsonOptions);
@@ -61,16 +58,10 @@ public class RouteQualityBenchmarkTests : IClassFixture<AccessCityApiFactory>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var route = await response.Content.ReadFromJsonAsync<RouteResponse>(JsonOptions);
         Assert.NotNull(route);
-
-        // Route must have steps
-        if (route.Steps?.Count > 0)
-        {
-            // Verify no step instruction mentions stairs
-            foreach (var step in route.Steps)
-            {
-                Assert.DoesNotContain("stairs", step.Instruction, StringComparison.OrdinalIgnoreCase);
-            }
-        }
+        Assert.NotEmpty(route.Steps);
+        Assert.DoesNotContain(route.Steps, step => step.HasStairs);
+        Assert.DoesNotContain(route.Steps, step =>
+            string.Equals(step.SurfaceType, "steps", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -103,15 +94,15 @@ public class RouteQualityBenchmarkTests : IClassFixture<AccessCityApiFactory>
         // Same OD pair with standard and wheelchair profiles
         var standardResponse = await client.PostAsJsonAsync("/api/v1/routing/safe-path", new
         {
-            Start = new { Lat = 52.4835, Lng = -1.8885 },
-            End = new { Lat = 52.4862, Lng = -1.8904 },
+            Start = new { Lat = 52.48000, Lng = -1.90000 },
+            End = new { Lat = 52.48040, Lng = -1.90000 },
             Profile = "standard"
         }, JsonOptions);
 
         var wheelchairResponse = await client.PostAsJsonAsync("/api/v1/routing/safe-path", new
         {
-            Start = new { Lat = 52.4835, Lng = -1.8885 },
-            End = new { Lat = 52.4862, Lng = -1.8904 },
+            Start = new { Lat = 52.48000, Lng = -1.90000 },
+            End = new { Lat = 52.48040, Lng = -1.90000 },
             Profile = "manual-wheelchair",
             Preferences = new[] { "avoid-stairs" }
         }, JsonOptions);
@@ -131,9 +122,13 @@ public class RouteQualityBenchmarkTests : IClassFixture<AccessCityApiFactory>
 
         // Wheelchair route may be longer due to accessibility constraints
         // (or equal if no barriers exist on the shortest path)
-        Assert.True(wheelchairRoute.Distance >= standardRoute.Distance * 0.8,
-            "Wheelchair route should not be dramatically shorter than standard " +
+        Assert.True(wheelchairRoute.Distance > standardRoute.Distance * 1.15,
+            "Wheelchair route should detour around stairs " +
             $"(standard: {standardRoute.Distance:F1}m, wheelchair: {wheelchairRoute.Distance:F1}m)");
+        Assert.True(wheelchairRoute.Distance <= standardRoute.Distance * 2.5,
+            $"Wheelchair detour {wheelchairRoute.Distance:F1}m exceeds 2.5× pedestrian {standardRoute.Distance:F1}m");
+        Assert.DoesNotContain(wheelchairRoute.Steps, step => step.HasStairs);
+        Assert.Contains(standardRoute.Steps, step => step.HasStairs);
     }
 
     [Fact]
@@ -166,8 +161,8 @@ public class RouteQualityBenchmarkTests : IClassFixture<AccessCityApiFactory>
 
         var response = await client.PostAsJsonAsync("/api/v1/routing/safe-path", new
         {
-            Start = new { Lat = 52.4855, Lng = -1.9125 },
-            End = new { Lat = 52.4805, Lng = -1.9015 },
+            Start = new { Lat = 52.48000, Lng = -1.90000 },
+            End = new { Lat = 52.48040, Lng = -1.90000 },
             Profile = "stroller",
             Preferences = new[] { "avoid-stairs", "avoid-cobblestone" }
         }, JsonOptions);
@@ -175,14 +170,11 @@ public class RouteQualityBenchmarkTests : IClassFixture<AccessCityApiFactory>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var route = await response.Content.ReadFromJsonAsync<RouteResponse>(JsonOptions);
         Assert.NotNull(route);
-
-        if (route.Steps?.Count > 0)
-        {
-            foreach (var step in route.Steps)
-            {
-                Assert.DoesNotContain("stairs", step.Instruction, StringComparison.OrdinalIgnoreCase);
-            }
-        }
+        Assert.NotEmpty(route.Steps);
+        Assert.DoesNotContain(route.Steps, step => step.HasStairs);
+        Assert.DoesNotContain(route.Steps, step =>
+            string.Equals(step.SurfaceType, "cobblestone", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(step.SurfaceType, "sett", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

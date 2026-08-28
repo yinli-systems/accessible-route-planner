@@ -1,3 +1,4 @@
+using AccessCity.API.Services.External;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -33,6 +34,8 @@ public class IntegrationsController : ControllerBase
         {
             entry.AbsoluteExpirationRelativeToNow = StatusCacheTtl;
             var overpass = _configuration["Overpass:Endpoint"];
+            var osrmBaseUrl = _configuration["ExternalApis:Osrm:BaseUrl"];
+            var osrmUsesPublicDemo = OsrmEndpoint.IsPublicDemo(osrmBaseUrl);
             return new IntegrationStatusDto
             {
                 OpenWeatherApiKeyConfigured = !string.IsNullOrWhiteSpace(_configuration["OpenWeather:ApiKey"]),
@@ -41,11 +44,13 @@ public class IntegrationsController : ControllerBase
                     ? "https://overpass-api.de/api/interpreter (default)"
                     : overpass!,
                 NominatimConfigured = true,
-                OsrmUsesPublicDemo = true,
+                OsrmUsesPublicDemo = osrmUsesPublicDemo,
                 UkPoliceDataPublicApi = true,
                 Notes =
                     "Weather and crime risk use conservative baselines when APIs fail or keys are missing. " +
-                    "OSRM routing uses the bundled public demo host unless you replace IOsrmClient with a configurable base URL. " +
+                    (osrmUsesPublicDemo
+                        ? "OSRM is still pointed at the public demo host; set ExternalApis:Osrm:BaseUrl to a self-hosted foot router. "
+                        : "OSRM uses a self-hosted foot endpoint (ExternalApis:Osrm:BaseUrl). ") +
                     "Safe-path returns 404 when no graph/OSRM route exists."
             };
         });

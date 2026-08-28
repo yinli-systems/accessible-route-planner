@@ -6,8 +6,8 @@ using NetTopologySuite.Geometries;
 namespace AccessCity.API.Services.External
 {
     /// <summary>
-    /// Client for the OSRM (Open Source Routing Machine) public API.
-    /// Provides real road-following routes for pedestrian navigation.
+    /// Client for a self-hosted OSRM instance using the foot profile.
+    /// Provides road-following pedestrian geometry for non-wheelchair safe-path.
     /// </summary>
     public interface IOsrmClient
     {
@@ -63,9 +63,7 @@ namespace AccessCity.API.Services.External
         {
             _httpClient = httpClient;
             _guard = guard;
-            _baseUrl = (configuration["ExternalApis:Osrm:BaseUrl"]
-                        ?? "http://router.project-osrm.org/route/v1/foot/")
-                .TrimEnd('/') + "/";
+            _baseUrl = OsrmEndpoint.NormalizeBaseUrl(configuration["ExternalApis:Osrm:BaseUrl"]);
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("AccessCity-UniversityProject/1.0");
         }
 
@@ -85,6 +83,7 @@ namespace AccessCity.API.Services.External
 
             string url = $"{_baseUrl}{coordString}?overview=full&geometries=geojson&steps=true";
 
+            // Fail-closed: never rewrite BaseUrl to the public demo host.
             return await _guard.ExecuteAsync<OsrmRouteResult?>(
                 "Osrm",
                 async guardedToken =>
@@ -108,6 +107,7 @@ namespace AccessCity.API.Services.External
             string coordString = $"{start.X:F6},{start.Y:F6};{end.X:F6},{end.Y:F6}";
             string url = $"{_baseUrl}{coordString}?overview=full&geometries=geojson&steps=true&alternatives=3";
 
+            // Fail-closed: never rewrite BaseUrl to the public demo host.
             return await _guard.ExecuteAsync<List<OsrmRouteResult>?>(
                 "Osrm",
                 async guardedToken =>

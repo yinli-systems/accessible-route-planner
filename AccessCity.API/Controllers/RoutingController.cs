@@ -34,7 +34,6 @@ public class RoutingController : ControllerBase
     private readonly IRouteCacheService _routeCache;
     private readonly IRouteOptionsCacheService _routeOptionsCache;
     private readonly IRiskScoreCacheService _riskScoreCache;
-    private readonly IHazardSpatialIndex _hazardSpatialIndex;
     private readonly IRouteGraphStatusService _routeGraphStatus;
     private readonly AccessCityMetrics _metrics;
     private readonly RoutingOptions _routingOptions;
@@ -50,7 +49,6 @@ public class RoutingController : ControllerBase
         IRouteCacheService routeCache,
         IRouteOptionsCacheService routeOptionsCache,
         IRiskScoreCacheService riskScoreCache,
-        IHazardSpatialIndex hazardSpatialIndex,
         IRouteGraphStatusService routeGraphStatus,
         AccessCityMetrics metrics,
         IOptions<RoutingOptions> routingOptions)
@@ -65,7 +63,6 @@ public class RoutingController : ControllerBase
         _routeCache = routeCache;
         _routeOptionsCache = routeOptionsCache;
         _riskScoreCache = riskScoreCache;
-        _hazardSpatialIndex = hazardSpatialIndex;
         _routeGraphStatus = routeGraphStatus;
         _metrics = metrics;
         _routingOptions = routingOptions.Value;
@@ -415,14 +412,11 @@ public class RoutingController : ControllerBase
         var cappedRadius = Math.Min(
             Math.Max(0, request.Radius),
             Math.Max(1, _routingOptions.MaxRiskQueryRadiusMetres));
-        var cacheKey = BuildRiskCacheKey("risk-score", request.Lat, request.Lng, cappedRadius);
+        var hazards = await _hazardQueries.LoadHazardsNearPointAsync(request.Lat, request.Lng, cappedRadius, cancellationToken);
+        var cacheKey = BuildRiskCacheKey("risk-score", request.Lat, request.Lng, cappedRadius, hazards, request.Profile);
         var result = await _riskScoreCache.GetOrComputeAsync(
             cacheKey,
-            async token =>
-            {
-                var hazards = await _hazardQueries.LoadHazardsNearPointAsync(request.Lat, request.Lng, cappedRadius, token);
-                return await _risk.EvaluateRiskAsync(request.Lat, request.Lng, cappedRadius, hazards);
-            },
+            _ => _risk.EvaluateRiskAsync(request.Lat, request.Lng, cappedRadius, hazards),
             cancellationToken);
 
         return Ok(result);
@@ -448,21 +442,19 @@ public class RoutingController : ControllerBase
         var cappedRadius = Math.Min(
             Math.Max(0, request.Radius),
             Math.Max(1, _routingOptions.MaxRiskQueryRadiusMetres));
-        var cacheKey = BuildRiskCacheKey("ai-risk-score", request.Lat, request.Lng, cappedRadius);
+        var hazards = await _hazardQueries.LoadHazardsNearPointAsync(request.Lat, request.Lng, cappedRadius, cancellationToken);
+        var cacheKey = BuildRiskCacheKey("ai-risk-score", request.Lat, request.Lng, cappedRadius, hazards, request.Profile);
         var result = await _riskScoreCache.GetOrComputeAsync(
             cacheKey,
-            async token =>
-            {
-                var hazards = await _hazardQueries.LoadHazardsNearPointAsync(request.Lat, request.Lng, cappedRadius, token);
-                return await _aiRisk.EvaluateSegmentRiskAsync(request.Lat, request.Lng, hazards, cappedRadius);
-            },
+            _ => _aiRisk.EvaluateSegmentRiskAsync(request.Lat, request.Lng, hazards, cappedRadius),
             cancellationToken);
         return Ok(result);
     }
 
     /// <summary>
     /// Alternative blend: full risk breakdown plus time-of-day and live weather weights.
-    /// Prefer <c>ai-risk-score</c> for the deterministic multi-factor model used in routing.
+    /// Route search and OSRM rescoring use <see cref="RouteSafetyCost"/> (H3 grid + 50 m snap),
+    /// not this live blend.
     /// </summary>
     [HttpGet("hazard-blend-risk")]
     [EnableRateLimiting(AccessCityRateLimitPolicies.HotRead)]
@@ -481,14 +473,11 @@ public class RoutingController : ControllerBase
         var cappedRadius = Math.Min(
             Math.Max(0, request.Radius),
             Math.Max(1, _routingOptions.MaxRiskQueryRadiusMetres));
-        var cacheKey = BuildRiskCacheKey("hazard-blend-risk", request.Lat, request.Lng, cappedRadius);
+        var hazards = await _hazardQueries.LoadHazardsNearPointAsync(request.Lat, request.Lng, cappedRadius, cancellationToken);
+        var cacheKey = BuildRiskCacheKey("hazard-blend-risk", request.Lat, request.Lng, cappedRadius, hazards, request.Profile);
         var result = await _riskScoreCache.GetOrComputeAsync(
             cacheKey,
-            async token =>
-            {
-                var hazards = await _hazardQueries.LoadHazardsNearPointAsync(request.Lat, request.Lng, cappedRadius, token);
-                return await _risk.PredictRiskAsync(request.Lat, request.Lng, cappedRadius, hazards);
-            },
+            _ => _risk.PredictRiskAsync(request.Lat, request.Lng, cappedRadius, hazards),
             cancellationToken);
         return Ok(result);
     }
@@ -506,14 +495,17 @@ public class RoutingController : ControllerBase
         string prefix,
         double latitude,
         double longitude,
-        double radiusMetres)
+        double radiusMetres,
+        IEnumerable<HazardReport> hazards,
+        string? profile)
     {
-        var hazardSnapshotVersion = _hazardSpatialIndex.Version;
         return _riskScoreCache.BuildKey(
-            $"{prefix}:hazards-v{hazardSnapshotVersion}",
+            prefix,
             latitude,
             longitude,
-            radiusMetres);
+            radiusMetres,
+            hazards,
+            profile);
     }
 
     private void RecordSafePath(Stopwatch stopwatch, string outcome) =>

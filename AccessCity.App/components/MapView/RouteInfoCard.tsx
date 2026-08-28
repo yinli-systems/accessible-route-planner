@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, type DimensionValue } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AppTheme } from '@/constants/theme';
+import type { RoutingProfile } from './MapTypes';
 
 type RouteInfoCardProps = {
   visible: boolean;
@@ -11,9 +12,26 @@ type RouteInfoCardProps = {
   optionCount?: number;
   warnings?: string[];
   explanation?: string | null;
+  routingProfile?: RoutingProfile;
+  wheelchairAccessible?: boolean;
   onPressRoute: () => void;
   onStartNavigation: () => void;
 };
+
+export function routeKindTitle(options?: {
+  routingProfile?: RoutingProfile;
+  wheelchairAccessible?: boolean;
+}): string {
+  if (options?.routingProfile === 'stroller') return 'Stroller-friendly route';
+  if (options?.routingProfile === 'manual-wheelchair' || options?.routingProfile === 'power-wheelchair') {
+    return 'Wheelchair accessible route';
+  }
+  if (options?.routingProfile === 'standard' || options?.wheelchairAccessible === false) {
+    return 'Walking route';
+  }
+  if (options?.wheelchairAccessible) return 'Wheelchair accessible route';
+  return 'Recommended route';
+}
 
 export default function RouteInfoCard({
   visible,
@@ -23,6 +41,8 @@ export default function RouteInfoCard({
   optionCount = 0,
   warnings = [],
   explanation,
+  routingProfile,
+  wheelchairAccessible,
   onPressRoute,
   onStartNavigation,
 }: RouteInfoCardProps) {
@@ -67,7 +87,12 @@ export default function RouteInfoCard({
           </Text>
         </View>
 
-        <TouchableOpacity style={styles.routeActionButton} onPress={onPressRoute}>
+        <TouchableOpacity
+          style={styles.routeActionButton}
+          onPress={onPressRoute}
+          accessibilityRole="button"
+          accessibilityLabel="Route"
+        >
           <Text style={styles.routeActionText}>Route</Text>
         </TouchableOpacity>
       </View>
@@ -154,9 +179,14 @@ export default function RouteInfoCard({
         </View>
 
         <View style={styles.accessibilityTextWrap}>
-          <Text style={styles.accessibilityTitle}>Wheelchair Accessible Route</Text>
+          <Text style={styles.accessibilityTitle}>
+            {routeKindTitle({ routingProfile, wheelchairAccessible })}
+          </Text>
           <Text style={styles.accessibilitySubtitle}>
-            {explanation || 'This route prioritizes step-free paths, smoother surfaces, and current safety reports.'}
+            {explanation
+              || (routingProfile === 'standard' || wheelchairAccessible === false
+                ? 'This walking route uses the sidewalk graph and current safety reports.'
+                : 'This route prioritizes step-free paths, smoother surfaces, and current safety reports.')}
           </Text>
         </View>
       </View>
@@ -164,6 +194,8 @@ export default function RouteInfoCard({
       <TouchableOpacity
         style={styles.startNavigationButton}
         onPress={onStartNavigation}
+        accessibilityRole="button"
+        accessibilityLabel="Start navigation"
       >
         <Ionicons name="paper-plane-outline" size={20} color={AppTheme.color.textInverse} />
         <Text style={styles.startNavigationText}>Start Navigation</Text>

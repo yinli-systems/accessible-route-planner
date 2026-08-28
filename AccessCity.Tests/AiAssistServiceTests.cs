@@ -8,6 +8,7 @@ using System.Text;
 
 namespace AccessCity.Tests;
 
+[Trait("Category", LabEval.Category)]
 public sealed class AiAssistServiceTests
 {
     private readonly AiAssistService _service = new(Options.Create(new AiEnrichmentOptions

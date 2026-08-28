@@ -8,6 +8,11 @@ public sealed class AiEnrichmentOptions
     public string Provider { get; set; } = "local-rules";
     public int DuplicateRadiusMetres { get; set; } = 25;
     public double MinimumCandidateConfidence { get; set; } = 0.35;
+    /// <summary>
+    /// Unsafe override: allow VLM/vision suggestions to write route-edge overlays
+    /// without a human accept. Default false. Auto-write is not production-safe.
+    /// Text assist still refuses to start when this is true.
+    /// </summary>
     public bool AllowRouteDecisionInfluence { get; set; }
     public int MaxExplanationWarnings { get; set; } = 5;
     public string OpenAiApiKey { get; set; } = string.Empty;
@@ -25,6 +30,14 @@ public sealed class AiEnrichmentOptions
     public string VisionModelEndpoint { get; set; } = string.Empty;
     public int VisionModelTimeoutSeconds { get; set; } = 5;
     public double VisionModelMinimumConfidence { get; set; } = 0.55;
+    /// <summary>
+    /// OpenAI-compatible VLM chat/completions endpoint. Empty means unconfigured.
+    /// </summary>
+    public string VlmEndpoint { get; set; } = string.Empty;
+    public string VlmModel { get; set; } = "mlx-community/Qwen3-VL-8B-Instruct-4bit";
+    public string VlmApiKey { get; set; } = string.Empty;
+    public int VlmTimeoutSeconds { get; set; } = 12;
+    public int VlmMaxTokens { get; set; } = 900;
     public int MaxAccessibilityObservationChars { get; set; } = 2_000;
     public int MaxAccessibilityPhotos { get; set; } = 4;
 }

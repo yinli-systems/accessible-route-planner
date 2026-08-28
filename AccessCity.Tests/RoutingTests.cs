@@ -1470,6 +1470,111 @@ public class RoutingTests : IClassFixture<AccessCityApiFactory>
         Assert.True(cachedEnvelope!.Recommended.Distance > 0);
     }
 
+    [Fact]
+    public async Task SafePath_Uses_Cch_When_Flag_Enabled_And_Topology_Present()
+    {
+        var start = new Coordinate(-1.8904, 52.4862);
+        var mid = new Coordinate(-1.8899, 52.4862);
+        var end = new Coordinate(-1.8894, 52.4862);
+        var graph = new RouteGraphData
+        {
+            Nodes = new Dictionary<long, GraphNode>
+            {
+                [1] = new()
+                {
+                    Id = 1,
+                    Location = start,
+                    Edges = { [2] = BuildTestEdge(mid, 40) }
+                },
+                [2] = new()
+                {
+                    Id = 2,
+                    Location = mid,
+                    Edges = { [3] = new GraphEdge
+                    {
+                        TargetNodeId = 3,
+                        DistanceMetres = 40,
+                        SurfaceType = "asphalt",
+                        Smoothness = "good",
+                        WidthMetres = 1.5,
+                        LightingQuality = 0.9,
+                        Geometry = new[] { mid, end }
+                    }}
+                },
+                [3] = new() { Id = 3, Location = end }
+            },
+            LoadedEdgeCount = 2
+        };
+        RouteEdgeCostModel.PopulateTraversalWeights(graph.Nodes[2].Edges[3]);
+        RouteGraphSpatialIndex.BuildSpatialBuckets(graph);
+        graph.CchTopology = CustomizableContractionHierarchy.BuildTopology(graph.Nodes);
+
+        var osrm = new Mock<IOsrmClient>();
+        osrm.Setup(x => x.GetAlternativeRoutesAsync(
+                It.IsAny<Coordinate>(),
+                It.IsAny<Coordinate>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<OsrmRouteResult>());
+        var routeGraph = new Mock<IRouteGraphRepository>();
+        routeGraph.Setup(x => x.LoadGraphAsync(
+                It.IsAny<Coordinate>(),
+                It.IsAny<Coordinate>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(graph);
+        routeGraph.Setup(x => x.LoadGraphAsync(
+                It.IsAny<Coordinate>(),
+                It.IsAny<Coordinate>(),
+                It.IsAny<RouteGraphLoadOptions>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(graph);
+        var routeCache = new Mock<IRouteCacheService>();
+        routeCache.Setup(x => x.TryGetAsync(It.IsAny<string>()))
+            .ReturnsAsync((RouteResponse?)null);
+        routeCache.Setup(x => x.SetAsync(It.IsAny<string>(), It.IsAny<RouteResponse>()))
+            .Returns(Task.CompletedTask);
+        routeCache.Setup(x => x.BuildKey(
+                It.IsAny<double>(), It.IsAny<double>(), It.IsAny<double>(), It.IsAny<double>(),
+                It.IsAny<string>(), It.IsAny<double>(), It.IsAny<IEnumerable<string>?>(), It.IsAny<string?>()))
+            .Returns("route:cch");
+
+        var routeGraphStatus = new Mock<IRouteGraphStatusService>();
+        routeGraphStatus.Setup(x => x.GetVersionAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync("cch-graph");
+
+        var service = new RoutingService(
+            Mock.Of<IRiskScoringService>(),
+            Mock.Of<IPredictiveRiskModel>(),
+            osrm.Object,
+            routeGraph.Object,
+            routeGraphStatus.Object,
+            Mock.Of<IRiskTileCacheService>(),
+            routeCache.Object,
+            Mock.Of<IHazardRiskGrid>(),
+            Mock.Of<IHazardSpatialIndex>(),
+            Options.Create(new RoutingOptions
+            {
+                UseCch = true,
+                RouteGraphMaxSnapDistanceMetres = 150,
+                RouteGraphCorridorSlicingEnabled = false,
+                RouteGraphAdaptiveCorridorWideningEnabled = false
+            }));
+
+        var response = await service.FindSafePathAsync(
+            new RouteRequest
+            {
+                Start = start,
+                End = end,
+                Profile = "standard",
+                SafetyWeight = 0.5,
+                Preferences = new List<string>()
+            },
+            Enumerable.Empty<HazardReport>());
+
+        Assert.NotNull(response.Path);
+        Assert.True(response.Distance > 0);
+        Assert.True(response.Path!.NumPoints >= 2);
+    }
+
     private static GraphEdge BuildTestEdge(
         Coordinate target,
         double distanceMetres,

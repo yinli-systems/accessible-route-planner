@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { AppTheme } from '@/constants/theme';
 import { platformShadow } from '@/constants/platformShadow';
 
-const VISIBLE_TAB_ROUTES = new Set(['map', 'report/reportpage', 'hazard', 'profile']);
+const VISIBLE_TAB_ROUTES = new Set(['map', 'assist', 'report/reportpage', 'hazard', 'profile']);
 type StickerIconName = React.ComponentProps<typeof Ionicons>['name'];
 
 function getRouteLabel(routeName: string, options: BottomTabBarProps['descriptors'][string]['options']) {
@@ -18,6 +18,7 @@ function getRouteLabel(routeName: string, options: BottomTabBarProps['descriptor
 
 function getStickerIcon(routeName: string, focused: boolean): StickerIconName {
   if (routeName === 'map') return focused ? 'map' : 'map-outline';
+  if (routeName === 'assist') return focused ? 'ear' : 'ear-outline';
   if (routeName === 'report/reportpage') return focused ? 'add-circle' : 'add-circle-outline';
   if (routeName === 'hazard') return focused ? 'warning' : 'warning-outline';
   if (routeName === 'profile') return focused ? 'person-circle' : 'person-circle-outline';

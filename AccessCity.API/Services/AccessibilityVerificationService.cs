@@ -48,10 +48,17 @@ public sealed class AccessibilityVerificationService : IAccessibilityVerificatio
     };
 
     private readonly AppDbContext _dbContext;
+    private readonly IRouteEdgeOverlayService _overlays;
+    private readonly IRouteGraphStatusService _routeGraphStatus;
 
-    public AccessibilityVerificationService(AppDbContext dbContext)
+    public AccessibilityVerificationService(
+        AppDbContext dbContext,
+        IRouteEdgeOverlayService overlays,
+        IRouteGraphStatusService routeGraphStatus)
     {
         _dbContext = dbContext;
+        _overlays = overlays;
+        _routeGraphStatus = routeGraphStatus;
     }
 
     public async Task<InfrastructureAccessibilityProfile?> GetProfileAsync(
@@ -209,7 +216,9 @@ public sealed class AccessibilityVerificationService : IAccessibilityVerificatio
                 : $"{submission.Notes.Trim()} Review: {notes.Trim()}";
         }
 
+        await _overlays.ApplyAcceptedAsync(submission, asset, request, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        _routeGraphStatus.InvalidateLocalCache();
 
         return ToResponse(submission, updatedProfile);
     }

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace AccessCity.Tests;
 
+[Trait("Category", LabEval.Category)]
 public sealed class ArchitectureModularityTests
 {
     [Fact]
@@ -199,6 +200,7 @@ public sealed class ArchitectureModularityTests
         var root = FindRepositoryRoot();
         var repository = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "RouteGraphRepository.cs"));
         var artifactCodec = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "RouteGraphArtifactCodec.cs"));
+        var cchCodec = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "CchTopologyCodec.cs"));
         var preprocessor = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "RouteGraphPreprocessor.cs"));
         var profiler = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "RouteGraphProfileService.cs"));
         var models = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Models", "RouteGraphModels.cs"));
@@ -211,6 +213,9 @@ public sealed class ArchitectureModularityTests
         Assert.Contains("PackedRouteGraphArtifact", artifactCodec, StringComparison.Ordinal);
         Assert.Contains("FirstEdgeIndex", artifactCodec, StringComparison.Ordinal);
         Assert.Contains("PackedRouteGraphPreprocessing", artifactCodec, StringComparison.Ordinal);
+        Assert.Contains("PackedCchTopology", cchCodec, StringComparison.Ordinal);
+        Assert.Contains("CchTopologyCodec.Pack", artifactCodec, StringComparison.Ordinal);
+        Assert.Contains("CchPackedArtifacts", preprocessor, StringComparison.Ordinal);
         Assert.Contains("BuildAltPreprocessing", preprocessor, StringComparison.Ordinal);
         Assert.Contains("ComputeAltLowerBoundSeconds", routing, StringComparison.Ordinal);
         Assert.Contains("ShardReuseRatio", profiler, StringComparison.Ordinal);
@@ -233,18 +238,23 @@ public sealed class ArchitectureModularityTests
         var root = FindRepositoryRoot();
         var costModel = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "RouteEdgeCostModel.cs"));
         var importer = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "OsmImportService.cs"));
+        var walkableBuilder = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "OsmWalkableGraphBuilder.cs"));
         var routing = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "RoutingService.cs"));
+        var unifiedCost = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "RouteSafetyCost.cs"));
         var routeGraph = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "RouteGraphRepository.cs"));
         var fingerprint = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "RouteRequestFingerprint.cs"));
         var migration = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Data", "Migrations", "20260523223500_AddRouteEdgeAccessibilityCostProfile.cs"));
 
         Assert.Contains("public const int Version = 1", costModel, StringComparison.Ordinal);
         Assert.Contains("public const int EdgeWeightVersion = 1", costModel, StringComparison.Ordinal);
-        Assert.Contains("RouteEdgeCostModel.Compute", importer, StringComparison.Ordinal);
-        Assert.Contains("RouteEdgeCostModel.ResolveTraversalSeconds", routing, StringComparison.Ordinal);
+        Assert.Contains("OsmWalkableGraphBuilder", importer, StringComparison.Ordinal);
+        Assert.Contains("RouteEdgeCostModel.Compute", walkableBuilder, StringComparison.Ordinal);
+        Assert.Contains("RouteSafetyCost.EvaluateEdge", routing, StringComparison.Ordinal);
+        Assert.Contains("RouteSafetyCost.ScoreRoute", routing, StringComparison.Ordinal);
+        Assert.Contains("RouteEdgeCostModel.ResolveTraversalSeconds", unifiedCost, StringComparison.Ordinal);
         Assert.Contains("WheelchairAccessibilityPenaltySeconds", routeGraph, StringComparison.Ordinal);
         Assert.Contains("RouteEdgeCostModel.EdgeWeightVersion", routeGraph, StringComparison.Ordinal);
-        Assert.Contains("route-v10-packed-graph-alt-v1-edge-weight-v1-risk-v3-hazctx-v1-snap-gate-v1-relaxed-accessibility-v1", fingerprint, StringComparison.Ordinal);
+        Assert.Contains("route-v11-unified-cost-v1-packed-graph-alt-v1-edge-weight-v1-risk-v3-hazctx-v1-snap-gate-v1-relaxed-accessibility-v1-vision-overlay-v1", fingerprint, StringComparison.Ordinal);
         Assert.Contains("wheelchair_accessibility_penalty_seconds", migration, StringComparison.Ordinal);
     }
 
@@ -337,6 +347,25 @@ public sealed class ArchitectureModularityTests
         Assert.DoesNotContain("AiAssistService", routing, StringComparison.Ordinal);
         Assert.Contains("ForRouteDecision = false", aiAssist, StringComparison.Ordinal);
         Assert.Contains("CanAutoApply = false", aiAssist, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Local_vlm_path_is_review_only_and_not_uk_f1()
+    {
+        var root = FindRepositoryRoot();
+        var localVlm = File.ReadAllText(Path.Combine(root, "tools", "accessibility_vision", "local_vlm.py"));
+        var serve = File.ReadAllText(Path.Combine(root, "tools", "accessibility_vision", "serve_local_vlm.py"));
+        var inference = File.ReadAllText(Path.Combine(root, "AccessCity.API", "Services", "AccessibilityAiInferenceService.cs"));
+        var development = File.ReadAllText(Path.Combine(root, "AccessCity.API", "appsettings.Development.json"));
+
+        Assert.Contains("forRouteDecision", localVlm, StringComparison.Ordinal);
+        Assert.Contains("FOR_ROUTE_DECISION = False", localVlm, StringComparison.Ordinal);
+        Assert.Contains("Qwen3-VL-8B-Instruct-4bit", localVlm, StringComparison.Ordinal);
+        Assert.Contains("not a detector", serve, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("local-vlm", inference, StringComparison.Ordinal);
+        Assert.Contains("\"Provider\": \"local-vlm\"", development, StringComparison.Ordinal);
+        Assert.Contains("AllowRouteDecisionInfluence\": false", development, StringComparison.Ordinal);
+        Assert.DoesNotContain("ForRouteDecision = true", inference, StringComparison.Ordinal);
     }
 
     [Fact]

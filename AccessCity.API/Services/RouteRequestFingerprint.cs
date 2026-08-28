@@ -7,7 +7,7 @@ namespace AccessCity.API.Services;
 
 public static class RouteRequestFingerprint
 {
-    public const string AlgorithmVersion = "route-v10-packed-graph-alt-v1-edge-weight-v1-risk-v3-hazctx-v1-snap-gate-v1-relaxed-accessibility-v1";
+    public const string AlgorithmVersion = "route-v11-unified-cost-v1-packed-graph-alt-v1-edge-weight-v1-risk-v3-hazctx-v1-snap-gate-v1-relaxed-accessibility-v1-vision-overlay-v1";
 
     public static string CanonicalPreferences(IEnumerable<string>? preferences)
     {
@@ -50,6 +50,19 @@ public static class RouteRequestFingerprint
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(payload));
         return $"{AlgorithmVersion}:haz:{Convert.ToHexString(hash, 0, 8).ToLowerInvariant()}";
     }
+
+    public static string NormalizeProfile(string? profile)
+    {
+        if (string.IsNullOrWhiteSpace(profile))
+        {
+            return "standard";
+        }
+
+        return profile.Trim().ToLowerInvariant();
+    }
+
+    public static string RiskScoreContext(IEnumerable<HazardReport>? hazards, string? profile) =>
+        $"{HazardContext(hazards)}:profile:{NormalizeProfile(profile)}";
 
     private static string NormalizeHazardType(string? hazardType) =>
         string.IsNullOrWhiteSpace(hazardType)

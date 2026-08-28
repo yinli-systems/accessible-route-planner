@@ -32,7 +32,8 @@ Before running AccessCity outside a controlled development or benchmark environm
 - Replace all example secrets and development passwords.
 - Use TLS for external traffic and private networking for Postgres, Redis, Kafka, and workers.
 - Put Postgres behind PgBouncer and restrict direct database access.
-- Keep public Overpass, OSRM, weather, environmental, and safety APIs off the synchronous hot path.
+- Keep public Overpass, weather, environmental, and safety APIs off the synchronous hot path.
+- Point OSRM at a self-hosted foot instance (`ExternalApis:Osrm:BaseUrl`). Do not use `router.project-osrm.org` in production.
 - Enable vulnerability scanning for application images and dependencies.
 - Configure observability, SLO alerts, backups, restore drills, and incident ownership.
 - Confirm that accessibility/risk explanations are advisory and do not claim emergency-service reliability.

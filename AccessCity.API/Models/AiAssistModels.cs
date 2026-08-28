@@ -123,6 +123,8 @@ public sealed class AccessibilityAiInferenceRequest
     public string ObservationText { get; set; } = string.Empty;
     public List<AccessibilityPhotoInput> Photos { get; set; } = new();
     public bool IncludeDraftVerification { get; set; } = true;
+    public Dictionary<string, string>? OsmTags { get; set; }
+    public double? SlopePercent { get; set; }
 }
 
 public sealed class AccessibilityAiInferenceResult

@@ -35,7 +35,6 @@ public interface IRoutingService
 public class RoutingService : IRoutingService
 {
     private readonly IRiskScoringService _riskService;
-    private readonly IPredictiveRiskModel _aiRisk;
     private readonly IOsrmClient _osrmClient;
     private readonly IRouteGraphRepository _graphRepo;
     private readonly IRouteGraphStatusService _routeGraphStatus;
@@ -47,7 +46,6 @@ public class RoutingService : IRoutingService
 
     private const double WalkingSpeed = 1.3;
     private const double MaxHeuristicSpeedMetresPerSecond = 2.0;
-    private const double MinimumCostMultiplier = 0.8;
     private const double HazardAvoidanceRadiusMetres = 50.0;
     private const double HazardWaypointOffsetMetres = 100.0;
     private const string RelaxedAccessibilityGraphWarning =
@@ -74,7 +72,7 @@ public class RoutingService : IRoutingService
         IOptions<RoutingOptions> routingOptions)
     {
         _riskService = riskService;
-        _aiRisk = aiRisk;
+        _ = aiRisk;
         _osrmClient = osrmClient;
         _graphRepo = graphRepo;
         _routeGraphStatus = routeGraphStatus;
@@ -221,7 +219,7 @@ public class RoutingService : IRoutingService
 
         var shortestRaw = alternatives.OrderBy(a => a.DistanceMetres).First();
         var safestRaw = alternatives
-            .OrderBy(a => ScoreRoute(a, hazardList, 1.0, request.Profile, graphData))
+            .OrderBy(a => ScoreRoute(a, hazardList, WithSafetyWeight(request, 1.0), graphData))
             .First();
         var fastestRaw = alternatives.OrderBy(a => a.DurationSeconds).First();
 
@@ -414,7 +412,7 @@ public class RoutingService : IRoutingService
             .Select(r => new
             {
                 Route = r,
-                Cost = ScoreRoute(r, hazardList, request.SafetyWeight, request.Profile, graphData)
+                Cost = ScoreRoute(r, hazardList, request, graphData)
             })
             .OrderBy(x => x.Cost)
             .ToList();
@@ -426,7 +424,7 @@ public class RoutingService : IRoutingService
             var rerouted = await AttemptWaypointRerouteAsync(request, bestRoute, severeHazards, hazardList, cancellationToken);
             if (rerouted != null)
             {
-                double rerouteCost = ScoreRoute(rerouted, hazardList, request.SafetyWeight, request.Profile, graphData);
+                double rerouteCost = ScoreRoute(rerouted, hazardList, request, graphData);
                 if (rerouteCost < scoredRoutes.First().Cost)
                     bestRoute = rerouted;
             }
@@ -510,11 +508,17 @@ public class RoutingService : IRoutingService
             };
         }
 
-        // Use Contraction Hierarchies only for static, deterministic shortest-path
-        // queries. The CH artifact does not encode live hazards, safety weighting,
-        // or per-request comfort preferences, so safe-path requests still need A*/ALT.
+        // CCH customizes profile weights, closures, and hazard overlays onto a
+        // metric-independent topology. Classic CH is static-only and stays as a
+        // fallback when CCH is off.
         List<long>? path = null;
-        if (CanUseContractionHierarchy(request, hazardList))
+        if (graphData.CchTopology is not null
+            && (_routingOptions.UseCch || _routingOptions.CchPackedArtifacts))
+        {
+            path = TryCustomizableContractionHierarchyPath(
+                request, hazardList, graphData, startId, endId, enforceHardFilters: true);
+        }
+        else if (CanUseContractionHierarchy(request, hazardList))
         {
             var chData = ContractionHierarchy.ResolveForProfile(
                 graphData.ContractionHierarchies, request.Profile);
@@ -569,6 +573,55 @@ public class RoutingService : IRoutingService
         return response;
     }
 
+    private List<long>? TryCustomizableContractionHierarchyPath(
+        RouteRequest request,
+        List<HazardReport> hazardList,
+        RouteGraphData graphData,
+        long startId,
+        long endId,
+        bool enforceHardFilters)
+    {
+        if (graphData.CchTopology is null)
+        {
+            return null;
+        }
+
+        var filters = BuildEdgeFilterChain(request, enforceHardFilters);
+        var riskMemo = new Dictionary<(long From, long To), double>();
+        var customized = CustomizableContractionHierarchy.Customize(
+            graphData.CchTopology,
+            graphData.Nodes,
+            (fromId, toId, edge) =>
+            {
+                foreach (var filter in filters)
+                {
+                    if (!filter(edge))
+                    {
+                        return double.PositiveInfinity;
+                    }
+                }
+
+                if (!graphData.Nodes.TryGetValue(fromId, out var fromNode)
+                    || !graphData.Nodes.TryGetValue(toId, out var toNode))
+                {
+                    return double.PositiveInfinity;
+                }
+
+                return ComputeEdgeCost(edge, fromNode, toNode, request, hazardList, riskMemo);
+            });
+
+        var result = CustomizableContractionHierarchy.Query(customized, startId, endId);
+        if (result.PathNodeIds is not { Length: >= 2 })
+        {
+            return null;
+        }
+
+        var candidatePath = result.PathNodeIds.ToList();
+        return IsRealGraphPathTraversable(candidatePath, graphData.Nodes, request, enforceHardFilters)
+            ? candidatePath
+            : null;
+    }
+
     private static bool CanUseContractionHierarchy(RouteRequest request, IReadOnlyCollection<HazardReport> hazards)
     {
         return request.SafetyWeight <= 0.001
@@ -579,14 +632,15 @@ public class RoutingService : IRoutingService
     private static bool IsRealGraphPathTraversable(
         IReadOnlyList<long> path,
         IReadOnlyDictionary<long, GraphNode> graph,
-        RouteRequest request)
+        RouteRequest request,
+        bool enforceHardFilters = true)
     {
         if (path.Count < 2)
         {
             return false;
         }
 
-        var filters = BuildEdgeFilterChain(request);
+        var filters = BuildEdgeFilterChain(request, enforceHardFilters);
         for (var i = 0; i < path.Count - 1; i++)
         {
             if (!graph.TryGetValue(path[i], out var fromNode)
@@ -652,20 +706,23 @@ public class RoutingService : IRoutingService
 
             double midLat = (fromNode.Location.Y + toNode.Location.Y) / 2.0;
             double midLon = (fromNode.Location.X + toNode.Location.X) / 2.0;
-            double segRisk = _riskService.QuickRisk(midLat, midLon, hazards);
+            double segRisk = RouteSafetyCost.SampleHazardRisk(
+                _hazardRiskGrid, _riskService, midLat, midLon, hazards);
             double segSafety = 1.0 - segRisk;
             safetySum += segSafety * segDist;
 
             string instruction = GenerateRealGraphInstruction(fromNode, toNode, edge, i, path.Count - 1);
 
-            steps.Add(new RouteStep
+            var step = new RouteStep
             {
                 From = new Point(fromNode.Location),
                 To = new Point(toNode.Location),
                 Distance = Math.Round(segDist, 1),
                 SafetyScore = Math.Round(segSafety, 3),
                 Instruction = instruction
-            });
+            };
+            step.CopyAccessibilityFrom(edge);
+            steps.Add(step);
 
             // Generate real spatial awareness warnings from actual OSM data
             if (edge.HasStairs)
@@ -1006,33 +1063,33 @@ public class RoutingService : IRoutingService
     }
 
     /// <summary>
-    /// Score an OSRM route considering hazards, distance, AND real obstacle data from PostGIS.
-    /// When graphData is available, routes passing through stairs/barriers/bad surfaces
-    /// are penalized based on the user's profile.
+    /// Score an OSRM route with the same cost function A* uses: H3/grid hazard risk,
+    /// 50 m obstacle snap onto graph edges, and the request safetyWeight.
     /// </summary>
     private double ScoreRoute(
         OsrmRouteResult route,
         List<HazardReport> hazards,
-        double safetyWeight,
-        string profile,
+        RouteRequest request,
         RouteGraphData? graphData)
     {
-        double normalizedDist = route.DistanceMetres / 1000.0; // km
-        double totalRisk = ComputeRouteTotalRisk(route.Coordinates, hazards);
-        double normalizedRisk = totalRisk / 30.0;
-
-        double obstaclePenalty = 0;
-
-        // Check OSRM route against real PostGIS obstacle data
-        if (graphData != null && graphData.HasCoverage)
-        {
-            obstaclePenalty = ComputeObstaclePenalty(route.Coordinates, graphData, profile);
-        }
-
-        return (normalizedDist * (1.0 - safetyWeight))
-            + (normalizedRisk * safetyWeight * 5.0)
-            + (obstaclePenalty * safetyWeight * 3.0);
+        return RouteSafetyCost.ScoreRoute(
+            route,
+            request,
+            graphData,
+            _hazardRiskGrid,
+            _riskService,
+            hazards);
     }
+
+    private static RouteRequest WithSafetyWeight(RouteRequest request, double safetyWeight) =>
+        new()
+        {
+            Start = request.Start,
+            End = request.End,
+            Profile = request.Profile,
+            SafetyWeight = safetyWeight,
+            Preferences = request.Preferences
+        };
 
     /// <summary>
     /// Cross-reference OSRM route coordinates against real imported OSM edges
@@ -1153,22 +1210,6 @@ public class RoutingService : IRoutingService
     }
 
     /// <summary>
-    /// Compute cumulative risk score along a route.
-    /// </summary>
-    private double ComputeRouteTotalRisk(List<Coordinate> coords, List<HazardReport> hazards)
-    {
-        double totalRisk = 0;
-        int step = Math.Max(1, coords.Count / 30);
-
-        for (int i = 0; i < coords.Count; i += step)
-        {
-            totalRisk += _aiRisk.QuickPredictiveRisk(coords[i].Y, coords[i].X, hazards, 200);
-        }
-
-        return totalRisk;
-    }
-
-    /// <summary>
     /// Build the standard RouteResponse from an OSRM result,
     /// enriched with real obstacle data from PostGIS when available.
     /// </summary>
@@ -1204,7 +1245,7 @@ public class RoutingService : IRoutingService
 
                 double midLat = (from.Y + to.Y) / 2.0;
                 double midLon = (from.X + to.X) / 2.0;
-                double segRisk = _aiRisk.QuickPredictiveRisk(midLat, midLon, hazards, 200);
+                double segRisk = RouteSafetyCost.SampleHazardRisk(_hazardRiskGrid, _riskService, midLat, midLon, hazards);
                 double segSafety = 1.0 - segRisk;
                 safetySum += segSafety * osrmStep.Distance;
 
@@ -1272,7 +1313,7 @@ public class RoutingService : IRoutingService
 
                 double midLat = (coordinates[i].Y + coordinates[i + 1].Y) / 2.0;
                 double midLon = (coordinates[i].X + coordinates[i + 1].X) / 2.0;
-                double segRisk = _aiRisk.QuickPredictiveRisk(midLat, midLon, hazards, 200);
+                double segRisk = RouteSafetyCost.SampleHazardRisk(_hazardRiskGrid, _riskService, midLat, midLon, hazards);
                 double segSafety = 1.0 - segRisk;
                 safetySum += segSafety * segDist;
             }
@@ -1446,16 +1487,6 @@ public class RoutingService : IRoutingService
         ["avoid-steep-hills"] = e => !e.IsSteep,
         ["avoid-reported-hazards"] = e => true,
         ["prefer-crossings"] = e => true,
-    };
-
-    private static readonly Dictionary<string, Func<GraphEdge, double>> CostModifiers = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["low-light-penalty"] = e => 1.0 + (1.0 - e.LightingQuality) * 0.5,
-        ["prefer-crossings"] = e => e.HasCrossing ? 0.85 : 1.15,
-        ["avoid-reported-hazards"] = e => 1.0 + Math.Clamp(e.BaseSafetyCost, 0.0, 1.0) * 2.0,
-        ["avoid-construction"] = e => e.IsUnderConstruction ? 4.0 : 1.0,
-        ["avoid-cobblestone"] = e => e.SurfaceType is "cobblestone" or "sett" ? 2.5 : 1.0,
-        ["avoid-steep-hills"] = e => e.IsSteep ? 2.0 : 1.0,
     };
 
     private RouteResponse FindSafePathFallback(
@@ -1665,50 +1696,16 @@ public class RoutingService : IRoutingService
         List<HazardReport> hazards,
         Dictionary<(long From, long To), double> riskMemo)
     {
-        double w = Math.Clamp(request.SafetyWeight, 0.0, 1.0);
-        double baseSeconds = edge.DistanceMetres / ResolveProfileSpeed(request.Profile);
-
-        var riskKey = fromNode.Id <= toNode.Id
-            ? (fromNode.Id, toNode.Id)
-            : (toNode.Id, fromNode.Id);
-        if (!riskMemo.TryGetValue(riskKey, out var liveRisk))
-        {
-            double midLat = (fromNode.Location.Y + toNode.Location.Y) / 2.0;
-            double midLon = (fromNode.Location.X + toNode.Location.X) / 2.0;
-
-            // O(1) grid lookup when the precomputed risk grid is available;
-            // falls back to the original O(N) QuickRisk linear scan otherwise.
-            liveRisk = _hazardRiskGrid.IsReady
-                ? _hazardRiskGrid.GetRisk(midLat, midLon)
-                : _riskService.QuickRisk(midLat, midLon, hazards, radiusMetres: 200);
-            riskMemo[riskKey] = liveRisk;
-        }
-
-        double edgeRisk = Math.Clamp((edge.BaseSafetyCost + liveRisk) / 2.0, 0.0, 1.0);
-        double riskPenaltySeconds = baseSeconds * edgeRisk * 4.0 * w;
-        double accessibilityPenaltySeconds = Math.Max(
-            0,
-            RouteEdgeCostModel.ResolveTraversalSeconds(edge, request.Profile) - baseSeconds) * w;
-
-        double modifier = 1.0;
-        foreach (var pref in request.Preferences)
-        {
-            if (CostModifiers.TryGetValue(pref, out var fn))
-                modifier *= fn(edge);
-        }
-
-        modifier = Math.Max(MinimumCostMultiplier, modifier);
-        var cost = (baseSeconds + riskPenaltySeconds + accessibilityPenaltySeconds) * modifier;
-        return Math.Max(cost, edge.DistanceMetres / MaxHeuristicSpeedMetresPerSecond);
+        return RouteSafetyCost.EvaluateEdge(
+            edge,
+            fromNode,
+            toNode,
+            request,
+            _hazardRiskGrid,
+            _riskService,
+            hazards,
+            riskMemo);
     }
-
-    private static double ResolveProfileSpeed(string? profile) => profile switch
-    {
-        "manual-wheelchair" => 0.9,
-        "power-wheelchair" => 1.1,
-        "stroller" => 1.1,
-        _ => WalkingSpeed
-    };
 
     private static List<long> ReconstructPath(Dictionary<long, long> cameFrom, long current)
     {
@@ -1751,24 +1748,23 @@ public class RoutingService : IRoutingService
 
             double midLat = (fromNode.Location.Y + toNode.Location.Y) / 2.0;
             double midLon = (fromNode.Location.X + toNode.Location.X) / 2.0;
-            // O(1) grid lookup when the precomputed risk grid is available;
-            // falls back to the original O(N) QuickRisk linear scan otherwise.
-            double segRisk = _hazardRiskGrid.IsReady
-                ? _hazardRiskGrid.GetRisk(midLat, midLon)
-                : _riskService.QuickRisk(midLat, midLon, hazards);
+            double segRisk = RouteSafetyCost.SampleHazardRisk(
+                _hazardRiskGrid, _riskService, midLat, midLon, hazards);
             double segSafety = 1.0 - segRisk;
             safetySum += segSafety * segDist;
 
             string instruction = GenerateInstruction(fromNode, toNode, edge, i, path.Count - 1);
 
-            steps.Add(new RouteStep
+            var step = new RouteStep
             {
                 From = new Point(fromNode.Location),
                 To = new Point(toNode.Location),
                 Distance = Math.Round(segDist, 1),
                 SafetyScore = Math.Round(segSafety, 3),
                 Instruction = instruction
-            });
+            };
+            step.CopyAccessibilityFrom(edge);
+            steps.Add(step);
 
             if (edge.HasStairs)
                 warnings.Add($"Step {i + 1}: This segment contains stairs.");
@@ -1857,10 +1853,8 @@ public class RoutingService : IRoutingService
 
                     double midLat = (fromNode.Location.Y + toNode.Location.Y) / 2.0;
                     double midLon = (fromNode.Location.X + toNode.Location.X) / 2.0;
-                    // Use O(1) grid lookup for fallback mesh construction when available.
-                    double riskAtMid = _hazardRiskGrid.IsReady
-                        ? _hazardRiskGrid.GetRisk(midLat, midLon)
-                        : _riskService.QuickRisk(midLat, midLon, hazards, 150);
+                    double riskAtMid = RouteSafetyCost.SampleHazardRisk(
+                        _hazardRiskGrid, _riskService, midLat, midLon, hazards);
 
                     int seed = HashCode.Combine(
                         Math.Round(midLat, 5), Math.Round(midLon, 5));
@@ -2005,80 +1999,14 @@ public class RoutingService : IRoutingService
     private static GraphNode? FindNearestNode(
         RouteGraphData graphData,
         Coordinate point,
-        double maxDistanceMetres)
-    {
-        if (graphData.Nodes.Count == 0)
-        {
-            return null;
-        }
-
-        var candidates = double.IsFinite(maxDistanceMetres)
-            ? FindNodesNear(graphData, point, maxDistanceMetres)
-            : graphData.Nodes.Values;
-
-        GraphNode? best = null;
-        var bestDist = maxDistanceMetres;
-        foreach (var node in candidates)
-        {
-            var dist = RiskScoringService.HaversineDistance(
-                point.Y, point.X, node.Location.Y, node.Location.X);
-            if (dist < bestDist)
-            {
-                bestDist = dist;
-                best = node;
-            }
-        }
-
-        return best;
-    }
+        double maxDistanceMetres) =>
+        RouteSafetyCost.FindNearestNode(graphData, point, maxDistanceMetres);
 
     private static IEnumerable<GraphNode> FindNodesNear(
         RouteGraphData graphData,
         Coordinate point,
-        double radiusMetres)
-    {
-        if (graphData.SpatialBuckets.Count == 0 || graphData.SpatialBucketSizeDegrees <= 0)
-        {
-            return graphData.Nodes.Values.Where(node =>
-                RiskScoringService.HaversineDistance(
-                    point.Y, point.X, node.Location.Y, node.Location.X) <= radiusMetres);
-        }
-
-        var bucketSize = graphData.SpatialBucketSizeDegrees;
-        var origin = (
-            X: (int)Math.Floor(point.X / bucketSize),
-            Y: (int)Math.Floor(point.Y / bucketSize));
-        var bucketRadius = Math.Max(1, (int)Math.Ceiling((radiusMetres / 111_320.0) / bucketSize) + 1);
-        var nodes = new List<GraphNode>();
-
-        for (var dx = -bucketRadius; dx <= bucketRadius; dx++)
-        {
-            for (var dy = -bucketRadius; dy <= bucketRadius; dy++)
-            {
-                if (!graphData.SpatialBuckets.TryGetValue((origin.X + dx, origin.Y + dy), out var nodeIds))
-                {
-                    continue;
-                }
-
-                foreach (var nodeId in nodeIds)
-                {
-                    if (!graphData.Nodes.TryGetValue(nodeId, out var node))
-                    {
-                        continue;
-                    }
-
-                    var dist = RiskScoringService.HaversineDistance(
-                        point.Y, point.X, node.Location.Y, node.Location.X);
-                    if (dist <= radiusMetres)
-                    {
-                        nodes.Add(node);
-                    }
-                }
-            }
-        }
-
-        return nodes;
-    }
+        double radiusMetres) =>
+        RouteSafetyCost.FindNodesNear(graphData, point, radiusMetres);
 
     private static string GenerateInstruction(
         GraphNode from, GraphNode to, GraphEdge edge, int stepIndex, int totalSteps)

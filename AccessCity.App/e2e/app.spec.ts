@@ -194,7 +194,7 @@ test.describe('AccessCity web (Expo)', () => {
   test('landing shows AccessCity branding', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByText('Navigate your world with confidence')).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText('Sign In', { exact: true })).toBeVisible();
+    await expect(page.getByText('Continue', { exact: true })).toBeVisible();
   });
 
   test('can switch to Sign Up tab and see full name field', async ({ page }) => {

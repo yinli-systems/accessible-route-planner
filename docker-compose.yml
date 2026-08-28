@@ -82,6 +82,9 @@ services:
       Routing__RouteGraphMaxAltPreprocessedNodes: ${Routing__RouteGraphMaxAltPreprocessedNodes:-25000}
       Routing__RouteGraphContractionHierarchyEnabled: ${Routing__RouteGraphContractionHierarchyEnabled:-false}
       Routing__RouteGraphMaxContractionHierarchyNodes: ${Routing__RouteGraphMaxContractionHierarchyNodes:-25000}
+      Routing__UseCch: ${Routing__UseCch:-false}
+      Routing__CchPackedArtifacts: ${Routing__CchPackedArtifacts:-false}
+      Routing__RouteGraphMaxCchNodes: ${Routing__RouteGraphMaxCchNodes:-25000}
       Routing__RouteGraphReleaseBuildAndExit: ${Routing__RouteGraphReleaseBuildAndExit:-false}
       Routing__RouteGraphReleaseValidateAndExit: ${Routing__RouteGraphReleaseValidateAndExit:-false}
       Routing__RouteGraphReleasePaddingDegrees: ${Routing__RouteGraphReleasePaddingDegrees:-0.01}
@@ -133,6 +136,10 @@ services:
       AiEnrichment__VisionModelEndpoint: ${AiEnrichment__VisionModelEndpoint:-}
       AiEnrichment__VisionModelTimeoutSeconds: ${AiEnrichment__VisionModelTimeoutSeconds:-5}
       AiEnrichment__VisionModelMinimumConfidence: ${AiEnrichment__VisionModelMinimumConfidence:-0.55}
+      AiEnrichment__VlmEndpoint: ${AiEnrichment__VlmEndpoint:-}
+      AiEnrichment__VlmModel: ${AiEnrichment__VlmModel:-gpt-4o-mini}
+      AiEnrichment__VlmTimeoutSeconds: ${AiEnrichment__VlmTimeoutSeconds:-12}
+      AiEnrichment__VlmMaxTokens: ${AiEnrichment__VlmMaxTokens:-900}
       NEBIUS_API_KEY: ${NEBIUS_API_KEY:-}
       HotPathWarmup__Enabled: ${HotPathWarmup__Enabled:-true}
       HotPathWarmup__InitialDelaySeconds: ${HotPathWarmup__InitialDelaySeconds:-2}
@@ -153,8 +160,10 @@ services:
       ExternalApis__CircuitBreaker__FailureThreshold: ${ExternalApis__CircuitBreaker__FailureThreshold:-3}
       ExternalApis__CircuitBreaker__BreakSeconds: ${ExternalApis__CircuitBreaker__BreakSeconds:-30}
       ExternalApis__CircuitBreaker__QueueTimeoutMilliseconds: ${ExternalApis__CircuitBreaker__QueueTimeoutMilliseconds:-50}
+      ExternalApis__Osrm__BaseUrl: ${ExternalApis__Osrm__BaseUrl:-http://osrm:5000/route/v1/foot/}
       ExternalApis__Osrm__TimeoutSeconds: ${ExternalApis__Osrm__TimeoutSeconds:-3}
       ExternalApis__Osrm__MaxConcurrentRequests: ${ExternalApis__Osrm__MaxConcurrentRequests:-32}
+      ExternalApis__Osrm__AllowPublicDemo: ${ExternalApis__Osrm__AllowPublicDemo:-false}
       ExternalApis__Overpass__TimeoutSeconds: ${ExternalApis__Overpass__TimeoutSeconds:-5}
       ExternalApis__Overpass__MaxConcurrentRequests: ${ExternalApis__Overpass__MaxConcurrentRequests:-4}
       ExternalApis__UkPolice__TimeoutSeconds: ${ExternalApis__UkPolice__TimeoutSeconds:-2}
@@ -183,6 +192,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      osrm:
+        condition: service_started
     mem_limit: 4g
   accessibility-vision:
     profiles: ["ai"]
@@ -313,6 +324,9 @@ services:
       Routing__RouteGraphMaxAltPreprocessedNodes: ${Routing__RouteGraphMaxAltPreprocessedNodes:-25000}
       Routing__RouteGraphContractionHierarchyEnabled: ${Routing__RouteGraphContractionHierarchyEnabled:-false}
       Routing__RouteGraphMaxContractionHierarchyNodes: ${Routing__RouteGraphMaxContractionHierarchyNodes:-25000}
+      Routing__UseCch: ${Routing__UseCch:-false}
+      Routing__CchPackedArtifacts: ${Routing__CchPackedArtifacts:-false}
+      Routing__RouteGraphMaxCchNodes: ${Routing__RouteGraphMaxCchNodes:-25000}
       Routing__RouteGraphReleaseBuildAndExit: ${Routing__RouteGraphReleaseBuildAndExit:-false}
       Routing__RouteGraphReleaseValidateAndExit: ${Routing__RouteGraphReleaseValidateAndExit:-false}
       Routing__RouteGraphReleasePaddingDegrees: ${Routing__RouteGraphReleasePaddingDegrees:-0.01}
@@ -364,8 +378,16 @@ services:
       AiEnrichment__VisionModelEndpoint: ${AiEnrichment__VisionModelEndpoint:-}
       AiEnrichment__VisionModelTimeoutSeconds: ${AiEnrichment__VisionModelTimeoutSeconds:-5}
       AiEnrichment__VisionModelMinimumConfidence: ${AiEnrichment__VisionModelMinimumConfidence:-0.55}
+      AiEnrichment__VlmEndpoint: ${AiEnrichment__VlmEndpoint:-}
+      AiEnrichment__VlmModel: ${AiEnrichment__VlmModel:-gpt-4o-mini}
+      AiEnrichment__VlmTimeoutSeconds: ${AiEnrichment__VlmTimeoutSeconds:-12}
+      AiEnrichment__VlmMaxTokens: ${AiEnrichment__VlmMaxTokens:-900}
       NEBIUS_API_KEY: ${NEBIUS_API_KEY:-}
       HotPathWarmup__Enabled: "false"
+      ExternalApis__Osrm__BaseUrl: ${ExternalApis__Osrm__BaseUrl:-http://osrm:5000/route/v1/foot/}
+      ExternalApis__Osrm__TimeoutSeconds: ${ExternalApis__Osrm__TimeoutSeconds:-3}
+      ExternalApis__Osrm__MaxConcurrentRequests: ${ExternalApis__Osrm__MaxConcurrentRequests:-32}
+      ExternalApis__Osrm__AllowPublicDemo: ${ExternalApis__Osrm__AllowPublicDemo:-false}
       OsmImport__ImportOnStartup: "false"
       OsmImport__FilePath: ${OsmImport__FilePath:-/app/osm/test-network.osm}
       OsmImport__UsePostgresCopy: ${OsmImport__UsePostgresCopy:-true}
@@ -383,6 +405,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      osrm:
+        condition: service_started
     mem_limit: 4g
 
   migrate:
@@ -463,6 +487,27 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+  # Self-hosted OSRM foot router. Mount prebuilt *.osrm files from data/osrm
+  # (tools/prepare-osrm-foot.sh) — the container waits until birmingham.osrm exists.
+  osrm:
+    image: ${OSRM_IMAGE:-ghcr.io/project-osrm/osrm-backend:v5.27.1}
+    entrypoint: ["/bin/sh", "/osrm-entrypoint.sh"]
+    environment:
+      OSRM_DATA_FILE: /data/${OSRM_GRAPH_BASENAME:-birmingham}.osrm
+      OSRM_ALGORITHM: mld
+    volumes:
+      - ${OSRM_DATA_DIR:-./data/osrm}:/data:ro
+      - ./tools/osrm-routed-entrypoint.sh:/osrm-entrypoint.sh:ro
+    ports:
+      - "${OSRM_HOST_PORT:-5000}:5000"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo >/dev/tcp/127.0.0.1/5000'"]
+      interval: 5s
+      timeout: 3s
+      start_period: 15s
+      retries: 12
+    mem_limit: 2g
 
 volumes:
   postgres_data:

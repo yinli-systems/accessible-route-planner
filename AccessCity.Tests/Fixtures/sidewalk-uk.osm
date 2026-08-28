@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="AccessCity.Tests">
+  <!-- Eastbound streets. Left = north (higher lat), right = south (lower lat). -->
+
+  <node id="1101" lat="52.4810" lon="-1.9000" />
+  <node id="1102" lat="52.4810" lon="-1.8990" />
+  <way id="2101">
+    <nd ref="1101" />
+    <nd ref="1102" />
+    <tag k="highway" v="residential" />
+    <tag k="name" v="Left Street" />
+    <tag k="sidewalk" v="left" />
+    <tag k="sidewalk:left:surface" v="paving_stones" />
+    <tag k="sidewalk:left:width" v="1.8" />
+    <tag k="sidewalk:left:kerb" v="flush" />
+    <tag k="incline" v="2%" />
+  </way>
+
+  <node id="1201" lat="52.4820" lon="-1.9000" />
+  <node id="1202" lat="52.4820" lon="-1.8990" />
+  <way id="2201">
+    <nd ref="1201" />
+    <nd ref="1202" />
+    <tag k="highway" v="residential" />
+    <tag k="name" v="Right Street" />
+    <tag k="sidewalk" v="right" />
+    <tag k="sidewalk:right:surface" v="asphalt" />
+    <tag k="sidewalk:right:width" v="1.2" />
+    <tag k="sidewalk:right:kerb" v="raised" />
+  </way>
+
+  <node id="1301" lat="52.4830" lon="-1.9000" />
+  <node id="1302" lat="52.4830" lon="-1.8995">
+    <tag k="highway" v="crossing" />
+    <tag k="crossing" v="marked" />
+    <tag k="kerb" v="flush" />
+  </node>
+  <node id="1303" lat="52.4830" lon="-1.8990" />
+  <way id="2301">
+    <nd ref="1301" />
+    <nd ref="1302" />
+    <nd ref="1303" />
+    <tag k="highway" v="residential" />
+    <tag k="name" v="Both Street" />
+    <tag k="sidewalk" v="both" />
+    <tag k="surface" v="asphalt" />
+  </way>
+
+  <node id="1401" lat="52.4840" lon="-1.9000" />
+  <node id="1402" lat="52.4840" lon="-1.8990" />
+  <way id="2401">
+    <nd ref="1401" />
+    <nd ref="1402" />
+    <tag k="highway" v="residential" />
+    <tag k="name" v="No Pavement Street" />
+    <tag k="sidewalk" v="no" />
+    <tag k="surface" v="asphalt" />
+  </way>
+
+  <node id="1501" lat="52.4850" lon="-1.9000" />
+  <node id="1502" lat="52.4851" lon="-1.9000" />
+  <way id="2501">
+    <nd ref="1501" />
+    <nd ref="1502" />
+    <tag k="highway" v="footway" />
+    <tag k="footway" v="sidewalk" />
+    <tag k="surface" v="paving_stones" />
+  </way>
+  <node id="1511" lat="52.4852" lon="-1.9000" />
+  <node id="1512" lat="52.4853" lon="-1.9000" />
+  <way id="2502">
+    <nd ref="1511" />
+    <nd ref="1512" />
+    <tag k="highway" v="path" />
+    <tag k="surface" v="dirt" />
+  </way>
+  <node id="1521" lat="52.4854" lon="-1.9000" />
+  <node id="1522" lat="52.4855" lon="-1.9000" />
+  <way id="2503">
+    <nd ref="1521" />
+    <nd ref="1522" />
+    <tag k="highway" v="steps" />
+  </way>
+
+  <node id="1601" lat="52.4860" lon="-1.9000" />
+  <node id="1602" lat="52.4860" lon="-1.8990" />
+  <way id="2601">
+    <nd ref="1601" />
+    <nd ref="1602" />
+    <tag k="highway" v="residential" />
+    <tag k="name" v="Separate Street" />
+    <tag k="sidewalk" v="separate" />
+  </way>
+  <node id="1611" lat="52.486036" lon="-1.9000" />
+  <node id="1612" lat="52.486036" lon="-1.8990" />
+  <way id="2611">
+    <nd ref="1611" />
+    <nd ref="1612" />
+    <tag k="highway" v="footway" />
+    <tag k="footway" v="sidewalk" />
+    <tag k="surface" v="paving_stones" />
+  </way>
+</osm>

@@ -224,6 +224,14 @@ public sealed partial class AiAssistService : IAiAssistService
             "Missing or stale OSM accessibility tags can still limit route accuracy."
         };
 
+        var draft = string.Join(" ", reasons);
+        var grade = RouteExplanationGrader.Grade(draft, RouteExplanationGrader.TagsFromSteps(route.Steps));
+        if (!grade.Passed)
+        {
+            limitations.AddRange(grade.Failures);
+            draft = RouteExplanationGrader.WithholdIfFailed(draft, grade);
+        }
+
         return Task.FromResult(new RouteExplanationResponse
         {
             ForRouteDecision = false,
@@ -231,7 +239,7 @@ public sealed partial class AiAssistService : IAiAssistService
             GeneratedAtUtc = DateTime.UtcNow,
             Reasons = reasons,
             Limitations = limitations,
-            Explanation = string.Join(" ", reasons)
+            Explanation = draft
         });
     }
 

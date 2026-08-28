@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="AccessCity.Tests">
+  <!-- Compact diamond: short stairs vs longer accessible footway vs raised-kerb shortcut. -->
+  <node id="3001" lat="52.48000" lon="-1.90000" />
+  <node id="3002" lat="52.48040" lon="-1.90000" />
+  <node id="3003" lat="52.48000" lon="-1.90040" />
+  <node id="3004" lat="52.48040" lon="-1.90040" />
+  <node id="3005" lat="52.48020" lon="-1.89970" />
+  <node id="3006" lat="52.48020" lon="-1.90040">
+    <tag k="highway" v="crossing" />
+    <tag k="crossing" v="marked" />
+    <tag k="kerb" v="flush" />
+  </node>
+  <node id="3007" lat="52.48020" lon="-1.90020" />
+  <way id="4001">
+    <nd ref="3001" />
+    <nd ref="3002" />
+    <tag k="highway" v="steps" />
+    <tag k="name" v="Station Steps" />
+    <tag k="surface" v="paving_stones" />
+    <tag k="wheelchair" v="no" />
+  </way>
+  <way id="4002">
+    <nd ref="3001" />
+    <nd ref="3003" />
+    <tag k="highway" v="footway" />
+    <tag k="name" v="Accessible South Walk" />
+    <tag k="surface" v="asphalt" />
+    <tag k="smoothness" v="good" />
+    <tag k="width" v="1.8" />
+    <tag k="kerb" v="flush" />
+    <tag k="wheelchair" v="yes" />
+    <tag k="lit" v="yes" />
+  </way>
+  <way id="4003">
+    <nd ref="3003" />
+    <nd ref="3006" />
+    <nd ref="3004" />
+    <tag k="highway" v="footway" />
+    <tag k="name" v="Accessible West Walk" />
+    <tag k="surface" v="asphalt" />
+    <tag k="smoothness" v="good" />
+    <tag k="width" v="1.8" />
+    <tag k="kerb" v="flush" />
+    <tag k="crossing" v="marked" />
+    <tag k="wheelchair" v="yes" />
+    <tag k="lit" v="yes" />
+  </way>
+  <way id="4004">
+    <nd ref="3004" />
+    <nd ref="3002" />
+    <tag k="highway" v="footway" />
+    <tag k="name" v="Accessible North Walk" />
+    <tag k="surface" v="asphalt" />
+    <tag k="smoothness" v="good" />
+    <tag k="width" v="1.8" />
+    <tag k="kerb" v="flush" />
+    <tag k="wheelchair" v="yes" />
+    <tag k="lit" v="yes" />
+  </way>
+  <way id="4005">
+    <nd ref="3001" />
+    <nd ref="3005" />
+    <tag k="highway" v="footway" />
+    <tag k="name" v="Raised Kerb East" />
+    <tag k="surface" v="asphalt" />
+    <tag k="smoothness" v="good" />
+    <tag k="width" v="1.5" />
+    <tag k="kerb" v="raised" />
+    <tag k="kerb:height" v="0.12" />
+    <tag k="wheelchair" v="no" />
+  </way>
+  <way id="4006">
+    <nd ref="3005" />
+    <nd ref="3002" />
+    <tag k="highway" v="footway" />
+    <tag k="name" v="Raised Kerb East Continue" />
+    <tag k="surface" v="asphalt" />
+    <tag k="smoothness" v="good" />
+    <tag k="width" v="1.5" />
+    <tag k="kerb" v="raised" />
+    <tag k="kerb:height" v="0.12" />
+    <tag k="wheelchair" v="no" />
+  </way>
+  <way id="4007">
+    <nd ref="3001" />
+    <nd ref="3007" />
+    <nd ref="3002" />
+    <tag k="highway" v="footway" />
+    <tag k="name" v="Cobblestone Cut" />
+    <tag k="surface" v="cobblestone" />
+    <tag k="smoothness" v="bad" />
+    <tag k="width" v="1.4" />
+    <tag k="kerb" v="flush" />
+  </way>
+</osm>

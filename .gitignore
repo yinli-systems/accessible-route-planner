@@ -45,9 +45,26 @@ Thumbs.db
 .vscode/settings.json
 # Data files
 *.osm
+!AccessCity.Tests/Fixtures/*.osm
 *.pbf
 data/osm/
+data/osrm/
 data/route-graph-artifacts/
+data/rampnet-uk-shift/
+data/rampnet*/
+data/uk-eval/*
+!data/uk-eval/README.md
+!data/uk-eval/*.sample.jsonl
+!data/uk-eval/london-mapillary-125.ids.json
+!data/uk-eval/london-rampnet-verdicts.json
+!data/uk-eval/london-rampnet-review-queue.json
+!data/uk-eval/london-rampnet-records.jsonl
+!data/uk-eval/london-crop-vlm-review.json
+!data/uk-eval/london-review.html
+tools/accessibility_vision/models/
+data/local-vlm/
+*.osrm
+*.osrm.*
 
 # Build / Cache files
 __pycache__/
@@ -58,4 +75,5 @@ scripts/
 
 *.txt
 !tools/accessibility_vision/requirements-l20.txt
+!tools/accessibility_vision/requirements-local-vlm.txt
 AccessCity.API/Logs/

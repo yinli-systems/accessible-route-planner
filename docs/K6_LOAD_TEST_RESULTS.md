@@ -1,5 +1,14 @@
 # k6 Load Test Results — AccessCity API
 
+## Mixed OD + 4 profiles (current script)
+
+**Script**: `tools/k6/accesscity-mixed-od-profiles.js` (CI: `tools/run-mixed-od-load-test.sh`)  
+**Target**: mixed origin/destination pairs × `standard` / `manual-wheelchair` / `power-wheelchair` / `stroller`. Coordinates are jittered per iteration so coalescing cannot collapse the mix.  
+**Title**: historical/local only. See [`docs/K6_UK_STATUS.md`](K6_UK_STATUS.md) for the latest attempt (`not_run` or actual req / p95 / failures).  
+**Not claimed**: 1M DAU (future target), city holdout, or a production SLO.
+
+Historical figures below are methodology and comparison only. They are not this run.
+
 ## Distributed Kubernetes + PgBouncer Run
 
 **Date**: 2026-05-23
@@ -35,7 +44,8 @@
 
 The distributed path passed with zero failed checks and zero HTTP failures while keeping direct
 Postgres backend connections bounded behind PgBouncer. This verifies the current multi-replica API,
-worker, Kafka, Redis, PostGIS, and pooler path under the checked-in k6 scenario.
+worker, Kafka, Redis, PostGIS, and pooler path under the checked-in k6 scenario. It is **not**
+national UK CCH and must not be quoted as a UK-wide routing SLO.
 
 ---
 

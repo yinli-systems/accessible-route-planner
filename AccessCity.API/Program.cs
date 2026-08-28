@@ -36,7 +36,7 @@ try
         .AddDatabase(builder.Configuration, builder.Environment)
         .AddInfrastructure(builder.Configuration)
         .AddMessaging(builder.Configuration)
-            .AddApplicationServices(builder.Configuration)
+            .AddApplicationServices(builder.Configuration, builder.Environment)
             .AddSecurity(builder.Configuration, builder.Environment)
             .AddObservability(builder.Configuration)
             .AddWebServices(builder.Configuration, builder.Environment);

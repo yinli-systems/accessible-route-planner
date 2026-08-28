@@ -123,6 +123,7 @@ namespace AccessCity.API.Models
         public bool QualityGatePassed { get; set; } = true;
         public List<string> QualityGateWarnings { get; set; } = new();
         public List<RouteGraphProfileRouteResult> Routes { get; set; } = new();
+        public int AccessibilityConstraintViolationCount { get; set; }
     }
 
     public sealed class RouteGraphProfileRouteResult
@@ -148,6 +149,7 @@ namespace AccessCity.API.Models
         public double ArtifactStoreWriteMilliseconds { get; set; }
         public double ArtifactStoreReadMilliseconds { get; set; }
         public double ArtifactUnpackMilliseconds { get; set; }
+        public List<string> AccessibilityConstraintViolations { get; set; } = new();
     }
 
     /// <summary>One leg / turn-by-turn instruction.</summary>
@@ -158,6 +160,30 @@ namespace AccessCity.API.Models
         public double Distance { get; set; }
         public double SafetyScore { get; set; }
         public string Instruction { get; set; } = string.Empty;
+
+        /// <summary>Copied from the traversed graph edge when routing on the OSM graph.</summary>
+        public bool HasStairs { get; set; }
+        public bool HasBarrier { get; set; }
+        public bool IsSteep { get; set; }
+        public bool IsUnderConstruction { get; set; }
+        public bool HasCrossing { get; set; }
+        public double KerbHeight { get; set; }
+        public double? WidthMetres { get; set; }
+        public string? SurfaceType { get; set; }
+        public string? Smoothness { get; set; }
+
+        public void CopyAccessibilityFrom(GraphEdge edge)
+        {
+            HasStairs = edge.HasStairs;
+            HasBarrier = edge.HasBarrier;
+            IsSteep = edge.IsSteep;
+            IsUnderConstruction = edge.IsUnderConstruction;
+            HasCrossing = edge.HasCrossing;
+            KerbHeight = edge.KerbHeight;
+            WidthMetres = edge.WidthMetres;
+            SurfaceType = edge.SurfaceType;
+            Smoothness = edge.Smoothness;
+        }
     }
 
     /// <summary>Request for a predictive risk score at a location.</summary>

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Globalization;
 using AccessCity.API.Configuration;
 using AccessCity.API.Data;
 using AccessCity.API.Models;
@@ -9,9 +8,7 @@ using NetTopologySuite.Geometries;
 using Npgsql;
 using NpgsqlTypes;
 using OsmSharp;
-using OsmSharp.Complete;
 using OsmSharp.Streams;
-using OsmSharp.Streams.Complete;
 using OsmSharp.Tags;
 
 namespace AccessCity.API.Services;
@@ -24,17 +21,6 @@ public interface IOsmImportService
 
 public sealed class OsmImportService : IOsmImportService
 {
-    private static readonly HashSet<string> WalkableHighways = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "footway", "path", "pedestrian", "living_street", "service", "residential",
-        "unclassified", "tertiary", "secondary", "primary", "track", "steps", "crossing"
-    };
-
-    private static readonly HashSet<string> ExcludedHighways = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "motorway", "motorway_link", "trunk", "trunk_link", "proposed", "construction"
-    };
-
     private readonly AppDbContext _dbContext;
     private readonly IOptions<OsmImportOptions> _options;
     private readonly IRouteGraphStatusService _routeGraphStatus;
@@ -183,7 +169,8 @@ public sealed class OsmImportService : IOsmImportService
         HashSet<long> seenRouteNodeIds,
         CancellationToken cancellationToken)
     {
-        var nodeCache = new Dictionary<long, (double Lon, double Lat)>();
+        var nodeInputs = new Dictionary<long, OsmNodeInput>();
+        var walkableWays = new List<OsmWayInput>();
         var seenAssetKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var batchSize = GetFlushBatchSize(dbContext);
         var pendingRouteNodes = new List<RouteNode>(Math.Min(batchSize, 4096));
@@ -208,7 +195,13 @@ public sealed class OsmImportService : IOsmImportService
 
                     if (osmGeo is Node node && node.Id.HasValue && node.Longitude.HasValue && node.Latitude.HasValue)
                     {
-                        nodeCache[node.Id.Value] = (node.Longitude.Value, node.Latitude.Value);
+                        nodeInputs[node.Id.Value] = new OsmNodeInput
+                        {
+                            Id = node.Id.Value,
+                            Lon = node.Longitude.Value,
+                            Lat = node.Latitude.Value,
+                            Tags = OsmWalkableGraphBuilder.ToTagDictionary(node.Tags)
+                        };
 
                         if (TryCreatePointInfrastructureAsset(node, out var pointAsset) &&
                             pointAsset is not null &&
@@ -229,7 +222,7 @@ public sealed class OsmImportService : IOsmImportService
 
             _logger.LogInformation("Importing file (Pass 2 - Ways): {FilePath}", filePath);
 
-            // Pass 2: Ways
+            // Pass 2: Ways — collect walkable inputs, persist infrastructure assets.
             using (var stream = File.OpenRead(filePath))
             {
                 var source = CreateSource(stream, filePath);
@@ -239,12 +232,18 @@ public sealed class OsmImportService : IOsmImportService
 
                     if (osmGeo is Way way)
                     {
-                        if (IsWalkable(way))
+                        var tags = OsmWalkableGraphBuilder.ToTagDictionary(way.Tags);
+                        if (way.Id.HasValue && way.Nodes is { Length: > 0 } && OsmWalkableGraphBuilder.IsWalkable(tags))
                         {
-                            AddWalkableWayManual(way, nodeCache, seenRouteNodeIds, pendingRouteNodes, pendingRouteEdges, counters);
+                            walkableWays.Add(new OsmWayInput
+                            {
+                                Id = way.Id.Value,
+                                NodeIds = way.Nodes.ToArray(),
+                                Tags = tags
+                            });
                         }
 
-                        if (TryCreateWayInfrastructureAssetManual(way, nodeCache, out var wayAsset) &&
+                        if (TryCreateWayInfrastructureAssetManual(way, nodeInputs, out var wayAsset) &&
                             wayAsset is not null &&
                             seenAssetKeys.Add(wayAsset.SourceRecordId!))
                         {
@@ -253,167 +252,55 @@ public sealed class OsmImportService : IOsmImportService
                         }
                     }
 
-                    if (pendingRouteNodes.Count >= batchSize ||
-                        pendingRouteEdges.Count >= batchSize ||
-                        pendingAssets.Count >= batchSize)
+                    if (pendingAssets.Count >= batchSize)
                     {
                         await FlushAsync(dbContext, pendingRouteNodes, pendingRouteEdges, pendingAssets, cancellationToken);
                     }
                 }
                 await FlushAsync(dbContext, pendingRouteNodes, pendingRouteEdges, pendingAssets, cancellationToken);
             }
+
+            var walkableGraph = OsmWalkableGraphBuilder.Build(nodeInputs, walkableWays);
+            foreach (var node in walkableGraph.Nodes)
+            {
+                if (seenRouteNodeIds.Add(node.Id))
+                {
+                    pendingRouteNodes.Add(new RouteNode
+                    {
+                        Id = node.Id,
+                        Location = CreatePoint(node.Lon, node.Lat)
+                    });
+                    counters.RouteNodesInserted++;
+                }
+
+                if (pendingRouteNodes.Count >= batchSize)
+                {
+                    await FlushAsync(dbContext, pendingRouteNodes, pendingRouteEdges, pendingAssets, cancellationToken);
+                }
+            }
+
+            foreach (var arc in walkableGraph.Arcs)
+            {
+                pendingRouteEdges.Add(OsmWalkableGraphBuilder.CreateRouteEdge(arc, _geometryFactory));
+                counters.RouteEdgesInserted++;
+                if (pendingRouteEdges.Count >= batchSize)
+                {
+                    await FlushAsync(dbContext, pendingRouteNodes, pendingRouteEdges, pendingAssets, cancellationToken);
+                }
+            }
+
+            await FlushAsync(dbContext, pendingRouteNodes, pendingRouteEdges, pendingAssets, cancellationToken);
         }
         finally
         {
             dbContext.ChangeTracker.AutoDetectChangesEnabled = previousAutoDetectChanges;
         }
 
-        nodeCache.Clear();
+        nodeInputs.Clear();
         return counters;
     }
 
-    private void AddWalkableWayManual(
-        Way way,
-        Dictionary<long, (double Lon, double Lat)> nodeCache,
-        HashSet<long> seenRouteNodeIds,
-        List<RouteNode> pendingRouteNodes,
-        List<RouteEdge> pendingRouteEdges,
-        ImportCounters counters)
-    {
-        if (way.Nodes == null || way.Nodes.Length < 2) return;
-
-        var validNodes = new List<(long Id, double Lon, double Lat)>();
-        foreach (var nodeId in way.Nodes)
-        {
-            if (nodeCache.TryGetValue(nodeId, out var coords))
-            {
-                validNodes.Add((nodeId, coords.Lon, coords.Lat));
-            }
-        }
-
-        if (validNodes.Count < 2) return;
-
-        foreach (var node in validNodes)
-        {
-            if (seenRouteNodeIds.Add(node.Id))
-            {
-                pendingRouteNodes.Add(new RouteNode
-                {
-                    Id = node.Id,
-                    Location = CreatePoint(node.Lon, node.Lat)
-                });
-                counters.RouteNodesInserted++;
-            }
-        }
-
-        for (var i = 0; i < validNodes.Count - 1; i++)
-        {
-            var from = validNodes[i];
-            var to = validNodes[i + 1];
-
-            var fromPoint = CreatePoint(from.Lon, from.Lat);
-            var toPoint = CreatePoint(to.Lon, to.Lat);
-
-            var edge = CreateRouteEdgeManual(way, from.Id, to.Id, fromPoint, toPoint);
-            pendingRouteEdges.Add(edge);
-            counters.RouteEdgesInserted++;
-
-            if (IsBidirectionalForWalking(way))
-            {
-                pendingRouteEdges.Add(CreateRouteEdgeManual(way, to.Id, from.Id, toPoint, fromPoint));
-                counters.RouteEdgesInserted++;
-            }
-        }
-    }
-
-    private RouteEdge CreateRouteEdgeManual(Way way, long fromId, long toId, Point fromPoint, Point toPoint)
-    {
-        var tags = ToDictionary(way.Tags);
-        var surface = GetFirstTag(tags,
-            "surface",
-            "sidewalk:surface",
-            "sidewalk:left:surface",
-            "sidewalk:right:surface",
-            "left:surface",
-            "right:surface") ?? "unknown";
-        var smoothness = GetFirstTag(tags,
-            "smoothness",
-            "sidewalk:smoothness",
-            "sidewalk:left:smoothness",
-            "sidewalk:right:smoothness",
-            "left:smoothness",
-            "right:smoothness");
-        var lit = tags.GetValueOrDefault("lit");
-        var highway = tags.GetValueOrDefault("highway");
-        var incline = tags.GetValueOrDefault("incline");
-        var barrier = tags.GetValueOrDefault("barrier");
-        var width = ParseMetres(GetFirstTag(tags,
-            "width",
-            "sidewalk:width",
-            "sidewalk:left:width",
-            "sidewalk:right:width",
-            "left:width",
-            "right:width"));
-        var kerbHeight = ParseKerbHeight(tags);
-        var wheelchair = tags.GetValueOrDefault("wheelchair");
-        var access = BuildAccessDescriptor(tags);
-        var distanceMetres = RiskScoringService.HaversineDistance(fromPoint.Y, fromPoint.X, toPoint.Y, toPoint.X);
-        var hasStairs = string.Equals(highway, "steps", StringComparison.OrdinalIgnoreCase);
-        var hasBarrier = IsBlockingBarrier(tags, kerbHeight);
-        var isSteep = IsSteep(incline);
-        var costProfile = RouteEdgeCostModel.Compute(
-            distanceMetres,
-            surface,
-            smoothness,
-            hasStairs,
-            hasBarrier,
-            kerbHeight,
-            width,
-            isSteep,
-            access);
-
-        var line = _geometryFactory.CreateLineString(new[]
-        {
-            fromPoint.Coordinate,
-            toPoint.Coordinate
-        });
-
-        return new RouteEdge
-        {
-            FromNodeId = fromId,
-            ToNodeId = toId,
-            SourceWayId = way.Id,
-            Geometry = line,
-            DistanceMetres = distanceMetres,
-            BaseSafetyCost = ComputeBaseSafetyCost(surface, smoothness, lit, highway, incline, barrier, kerbHeight, width, wheelchair),
-            SurfaceType = surface,
-            HasStairs = hasStairs,
-            HasCrossing = HasCrossing(tags),
-            LightingQuality = lit?.ToLowerInvariant() switch
-            {
-                "yes" => 0.95,
-                "limited" => 0.55,
-                "no" => 0.1,
-                _ => 0.45
-            },
-            IsSteep = isSteep,
-            IsUnderConstruction = IsUnderConstruction(tags),
-            KerbHeight = kerbHeight,
-            Smoothness = smoothness,
-            WidthMetres = width,
-            HasTactilePaving = IsYes(GetFirstTag(tags, "tactile_paving", "sidewalk:tactile_paving")),
-            HasBarrier = hasBarrier,
-            Access = access,
-            AccessibilityCostVersion = costProfile.Version,
-            StandardAccessibilityPenaltySeconds = costProfile.StandardAccessibilityPenaltySeconds,
-            WheelchairAccessibilityPenaltySeconds = costProfile.WheelchairAccessibilityPenaltySeconds,
-            StrollerAccessibilityPenaltySeconds = costProfile.StrollerAccessibilityPenaltySeconds,
-            AccessibilityDataQuality = costProfile.AccessibilityDataQuality,
-            Tags = ToJsonDocument(tags)
-        };
-    }
-
-    private bool TryCreateWayInfrastructureAssetManual(Way way, Dictionary<long, (double Lon, double Lat)> nodeCache, out InfrastructureAsset? asset)
+    private bool TryCreateWayInfrastructureAssetManual(Way way, IReadOnlyDictionary<long, OsmNodeInput> nodeCache, out InfrastructureAsset? asset)
     {
         asset = null;
         var tags = ToDictionary(way.Tags);
@@ -511,58 +398,6 @@ public sealed class OsmImportService : IOsmImportService
         };
     }
 
-    private static bool IsWalkable(Way way)
-    {
-        var tags = ToDictionary(way.Tags);
-        var highway = tags.GetValueOrDefault("highway");
-        if (string.IsNullOrWhiteSpace(highway) || ExcludedHighways.Contains(highway))
-        {
-            return false;
-        }
-
-        if (tags.TryGetValue("foot", out var foot) &&
-            string.Equals(foot, "no", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (tags.TryGetValue("access", out var access) &&
-            (string.Equals(access, "no", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(access, "private", StringComparison.OrdinalIgnoreCase)) &&
-            !string.Equals(tags.GetValueOrDefault("foot"), "yes", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        var barrier = tags.GetValueOrDefault("barrier");
-        if (!string.IsNullOrWhiteSpace(barrier) &&
-            (string.Equals(barrier, "wall", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(barrier, "fence", StringComparison.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-
-        return WalkableHighways.Contains(highway)
-            || string.Equals(tags.GetValueOrDefault("foot"), "yes", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(tags.GetValueOrDefault("foot"), "designated", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsBidirectionalForWalking(Way way)
-    {
-        var tags = ToDictionary(way.Tags);
-        if (string.Equals(tags.GetValueOrDefault("oneway:foot"), "yes", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (string.Equals(tags.GetValueOrDefault("foot:backward"), "no", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        return true;
-    }
-
     private static string? GetInfrastructureAssetType(IReadOnlyDictionary<string, string> tags)
     {
         if (tags.TryGetValue("amenity", out var amenity))
@@ -594,244 +429,6 @@ public sealed class OsmImportService : IOsmImportService
         }
 
         return null;
-    }
-
-    private static string? GetFirstTag(IReadOnlyDictionary<string, string> tags, params string[] keys)
-    {
-        foreach (var key in keys)
-        {
-            if (tags.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value))
-            {
-                return value.Trim();
-            }
-        }
-
-        return null;
-    }
-
-    private static string? BuildAccessDescriptor(IReadOnlyDictionary<string, string> tags)
-    {
-        var parts = new List<string>();
-        AddAccessPart(parts, tags, "access");
-        AddAccessPart(parts, tags, "foot");
-        AddAccessPart(parts, tags, "wheelchair");
-        return parts.Count == 0 ? null : string.Join(";", parts);
-    }
-
-    private static void AddAccessPart(List<string> parts, IReadOnlyDictionary<string, string> tags, string key)
-    {
-        if (tags.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value))
-        {
-            parts.Add($"{key}={value.Trim().ToLowerInvariant()}");
-        }
-    }
-
-    private static double? ParseMetres(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return null;
-        }
-
-        var normalized = raw.Trim().ToLowerInvariant()
-            .Replace("meters", "", StringComparison.Ordinal)
-            .Replace("metres", "", StringComparison.Ordinal)
-            .Replace("meter", "", StringComparison.Ordinal)
-            .Replace("metre", "", StringComparison.Ordinal)
-            .Replace("m", "", StringComparison.Ordinal)
-            .Trim();
-
-        if (normalized.Contains(';', StringComparison.Ordinal))
-        {
-            normalized = normalized.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
-        }
-
-        if (double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && metres >= 0)
-        {
-            return metres;
-        }
-
-        return null;
-    }
-
-    private static double ParseKerbHeight(IReadOnlyDictionary<string, string> tags)
-    {
-        var explicitHeight = ParseMetres(GetFirstTag(
-            tags,
-            "kerb:height",
-            "sidewalk:kerb:height",
-            "sidewalk:left:kerb:height",
-            "sidewalk:right:kerb:height",
-            "sloped_curb:height"));
-        if (explicitHeight.HasValue)
-        {
-            return explicitHeight.Value;
-        }
-
-        var kerb = GetFirstTag(tags, "kerb", "sidewalk:kerb", "sidewalk:left:kerb", "sidewalk:right:kerb");
-        if (!string.IsNullOrWhiteSpace(kerb))
-        {
-            return kerb.ToLowerInvariant() switch
-            {
-                "flush" or "lowered" or "no" => 0.0,
-                "rolled" => 0.03,
-                "raised" => 0.10,
-                _ => 0.05
-            };
-        }
-
-        var slopedCurb = GetFirstTag(tags, "sloped_curb", "sidewalk:sloped_curb");
-        if (!string.IsNullOrWhiteSpace(slopedCurb))
-        {
-            return IsYes(slopedCurb) ? 0.02 : 0.10;
-        }
-
-        return string.Equals(tags.GetValueOrDefault("barrier"), "kerb", StringComparison.OrdinalIgnoreCase)
-            ? 0.10
-            : 0.0;
-    }
-
-    private static bool IsBlockingBarrier(IReadOnlyDictionary<string, string> tags, double kerbHeight)
-    {
-        var barrier = tags.GetValueOrDefault("barrier");
-        if (string.IsNullOrWhiteSpace(barrier))
-        {
-            return false;
-        }
-
-        if (string.Equals(barrier, "kerb", StringComparison.OrdinalIgnoreCase))
-        {
-            return kerbHeight > 0.05;
-        }
-
-        return barrier.ToLowerInvariant() switch
-        {
-            "wall" or "fence" or "gate" or "stile" or "turnstile" or "cycle_barrier" or "block" or "chain" => true,
-            _ => false
-        };
-    }
-
-    private static bool HasCrossing(IReadOnlyDictionary<string, string> tags) =>
-        string.Equals(tags.GetValueOrDefault("highway"), "crossing", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(tags.GetValueOrDefault("footway"), "crossing", StringComparison.OrdinalIgnoreCase)
-        || tags.ContainsKey("crossing");
-
-    private static bool IsUnderConstruction(IReadOnlyDictionary<string, string> tags) =>
-        string.Equals(tags.GetValueOrDefault("highway"), "construction", StringComparison.OrdinalIgnoreCase)
-        || tags.ContainsKey("construction")
-        || string.Equals(tags.GetValueOrDefault("access"), "no", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsYes(string? value) =>
-        string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(value, "1", StringComparison.OrdinalIgnoreCase);
-
-    private static double ComputeBaseSafetyCost(
-        string surface,
-        string? smoothness,
-        string? lit,
-        string? highway,
-        string? incline,
-        string? barrier,
-        double kerbHeight,
-        double? widthMetres,
-        string? wheelchair)
-    {
-        var score = surface.ToLowerInvariant() switch
-        {
-            "asphalt" => 0.08,
-            "paved" => 0.1,
-            "paving_stones" => 0.14,
-            "concrete" => 0.1,
-            "unknown" => 0.22,
-            "cobblestone" => 0.35,
-            "sett" => 0.35,
-            "gravel" => 0.4,
-            "unpaved" => 0.45,
-            "sand" or "dirt" or "earth" or "grass" => 0.5,
-            _ => 0.2
-        };
-
-        if (string.IsNullOrWhiteSpace(smoothness))
-        {
-            score += 0.03;
-        }
-
-        score += smoothness?.ToLowerInvariant() switch
-        {
-            "excellent" or "good" => -0.02,
-            "intermediate" => 0.02,
-            "bad" => 0.15,
-            "very_bad" => 0.25,
-            "horrible" or "very_horrible" or "impassable" => 0.35,
-            _ => 0
-        };
-
-        if (string.Equals(lit, "no", StringComparison.OrdinalIgnoreCase))
-        {
-            score += 0.12;
-        }
-
-        if (string.Equals(highway, "steps", StringComparison.OrdinalIgnoreCase))
-        {
-            score += 0.25;
-        }
-
-        if (IsSteep(incline))
-        {
-            score += 0.15;
-        }
-
-        if (!string.IsNullOrWhiteSpace(barrier))
-        {
-            score += 0.2;
-        }
-
-        if (kerbHeight > 0.03)
-        {
-            score += Math.Min(kerbHeight * 4.0, 0.25);
-        }
-
-        if (widthMetres.HasValue && widthMetres < 0.9)
-        {
-            score += 0.25;
-        }
-        else if (!widthMetres.HasValue && IsPedestrianInfrastructure(highway))
-        {
-            score += 0.06;
-        }
-
-        if (string.Equals(wheelchair, "no", StringComparison.OrdinalIgnoreCase))
-        {
-            score += 0.6;
-        }
-        else if (string.Equals(wheelchair, "limited", StringComparison.OrdinalIgnoreCase))
-        {
-            score += 0.2;
-        }
-
-        return Math.Clamp(score, 0.01, 0.95);
-    }
-
-    private static bool IsPedestrianInfrastructure(string? highway) =>
-        !string.IsNullOrWhiteSpace(highway) && WalkableHighways.Contains(highway);
-
-    private static bool IsSteep(string? incline)
-    {
-        if (string.IsNullOrWhiteSpace(incline))
-        {
-            return false;
-        }
-
-        var trimmed = incline.Trim().TrimEnd('%');
-        if (double.TryParse(trimmed, out var percentage))
-        {
-            return Math.Abs(percentage) >= 8.0;
-        }
-
-        return string.Equals(trimmed, "up", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "down", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "steep", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task FlushAsync(

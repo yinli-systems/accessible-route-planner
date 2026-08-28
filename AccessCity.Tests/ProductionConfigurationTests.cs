@@ -1,4 +1,6 @@
 using AccessCity.API.Extensions;
+using AccessCity.API.Modules;
+using AccessCity.API.Services.External;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -7,6 +9,7 @@ using Moq;
 
 namespace AccessCity.Tests;
 
+[Trait("Category", LabEval.Category)]
 public sealed class ProductionConfigurationTests
 {
     [Fact]
@@ -83,6 +86,51 @@ public sealed class ProductionConfigurationTests
             new ServiceCollection().AddMessaging(configuration));
 
         Assert.Contains("non-loopback Kafka:BootstrapServers", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AddExternalApisModule_rejects_public_osrm_outside_development()
+    {
+        var configuration = BuildConfiguration(
+            ("ASPNETCORE_ENVIRONMENT", "Production"),
+            ("ExternalApis:Osrm:BaseUrl", "http://router.project-osrm.org/route/v1/foot/"));
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            new ServiceCollection().AddExternalApisModule(configuration));
+
+        Assert.Contains("self-hosted OSRM", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AddExternalApisModule_accepts_self_hosted_osrm_in_production()
+    {
+        var configuration = BuildConfiguration(
+            ("ASPNETCORE_ENVIRONMENT", "Production"),
+            ("ExternalApis:Osrm:BaseUrl", "http://accesscity-osrm:5000/route/v1/foot/"));
+
+        var services = new ServiceCollection().AddExternalApisModule(configuration);
+
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(IOsrmClient));
+    }
+
+    [Fact]
+    public void Appsettings_does_not_default_osrm_to_public_demo()
+    {
+        var appsettingsPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "../../../../AccessCity.API/appsettings.json"));
+        var json = File.ReadAllText(appsettingsPath);
+        Assert.DoesNotContain("router.project-osrm.org", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("127.0.0.1:5000/route/v1/foot", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Compose_file_does_not_default_osrm_to_public_demo()
+    {
+        var composePath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "../../../../docker-compose.yml"));
+        var yaml = File.ReadAllText(composePath);
+        Assert.DoesNotContain("router.project-osrm.org", yaml, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("http://osrm:5000/route/v1/foot/", yaml, StringComparison.Ordinal);
     }
 
     private static IConfiguration BuildConfiguration(params (string Key, string Value)[] values) =>

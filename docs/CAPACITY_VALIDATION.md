@@ -132,8 +132,9 @@ Kafka partitions, Redis bandwidth, route graph artifact load/deserialize, or wor
 
 ## DAU/MAU Estimate Method
 
-After a passing soak, estimate DAU from sustained successful requests per second rather than peak
-RPS:
+**1M DAU is a future target, not a measured number.** No k6 run in this repo is titled 1M DAU.
+Do not paste that figure into READMEs or demos. After a passing soak, you may *estimate* DAU
+from sustained successful requests per second rather than peak RPS:
 
 ```text
 daily_requests = sustained_success_rps * 86400

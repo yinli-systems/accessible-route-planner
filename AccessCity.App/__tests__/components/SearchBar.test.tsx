@@ -41,4 +41,18 @@ describe('SearchBar', () => {
     fireEvent.press(getByText('Birmingham'));
     expect(onSuggestionPress).toHaveBeenCalledWith(suggestions[0]);
   });
+
+  it('labels search and clear for VoiceOver', () => {
+    const { getByLabelText } = render(
+      <SearchBar
+        value="Birmingham"
+        onChangeText={jest.fn()}
+        onSubmitEditing={jest.fn()}
+        onClear={jest.fn()}
+      />,
+    );
+
+    expect(getByLabelText('Search destination')).toBeTruthy();
+    expect(getByLabelText('Clear search')).toBeTruthy();
+  });
 });

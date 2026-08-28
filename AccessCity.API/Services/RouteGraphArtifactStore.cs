@@ -171,6 +171,8 @@ public sealed class RouteGraphArtifactStore : IRouteGraphArtifactStore
                 return null;
             }
 
+            artifact = AttachCchSidecar(artifact, paths.ArtifactPath);
+
             return new RouteGraphArtifactStoreReadResult(
                 artifact,
                 paths.ArtifactPath,
@@ -229,6 +231,8 @@ public sealed class RouteGraphArtifactStore : IRouteGraphArtifactStore
                 return null;
             }
 
+            artifact = AttachCchSidecar(artifact, artifactPath);
+
             return new RouteGraphArtifactStoreReadResult(
                 artifact,
                 artifactPath,
@@ -265,6 +269,15 @@ public sealed class RouteGraphArtifactStore : IRouteGraphArtifactStore
             Directory.CreateDirectory(paths.Directory);
             var payloadSha256 = ComputeSha256Hex(redisPayload);
             await WriteAtomicBytesAsync(paths.ArtifactPath, redisPayload, cancellationToken);
+
+            var topology = CchTopologyCodec.Unpack(artifact.CchTopology);
+            if (topology is not null)
+            {
+                await WriteAtomicBytesAsync(
+                    paths.CchSidecarPath,
+                    CchTopologyCodec.SerializeSidecar(topology),
+                    cancellationToken);
+            }
 
             var metadata = new RouteGraphArtifactFileMetadata(
                 cacheKey,
@@ -346,7 +359,8 @@ public sealed class RouteGraphArtifactStore : IRouteGraphArtifactStore
         return new RouteGraphArtifactPaths(
             directory,
             Path.Combine(directory, $"{keyHash}.acrg"),
-            Path.Combine(directory, $"{keyHash}.json"));
+            Path.Combine(directory, $"{keyHash}.json"),
+            Path.Combine(directory, $"{keyHash}{CchTopologyCodec.SidecarFileExtension}"));
     }
 
     private string ResolveManifestPath()
@@ -402,6 +416,28 @@ public sealed class RouteGraphArtifactStore : IRouteGraphArtifactStore
         return ComputeSha256Hex(Encoding.UTF8.GetBytes(builder.ToString()));
     }
 
+    private static PackedRouteGraphArtifact AttachCchSidecar(
+        PackedRouteGraphArtifact artifact,
+        string artifactPath)
+    {
+        if (artifact.CchTopology is not null)
+        {
+            return artifact;
+        }
+
+        var sidecarPath = Path.Combine(
+            Path.GetDirectoryName(artifactPath) ?? ".",
+            Path.GetFileNameWithoutExtension(artifactPath) + CchTopologyCodec.SidecarFileExtension);
+        if (!File.Exists(sidecarPath))
+        {
+            return artifact;
+        }
+
+        return CchTopologyCodec.TryDeserializeSidecar(File.ReadAllBytes(sidecarPath), out var topology)
+            ? CchTopologyCodec.AttachIfMissing(artifact, topology)
+            : artifact;
+    }
+
     private static bool PayloadHashMatches(byte[] payload, string? expectedSha256) =>
         string.IsNullOrWhiteSpace(expectedSha256)
         || string.Equals(ComputeSha256Hex(payload), expectedSha256, StringComparison.OrdinalIgnoreCase);
@@ -432,7 +468,8 @@ public sealed class RouteGraphArtifactStore : IRouteGraphArtifactStore
     private sealed record RouteGraphArtifactPaths(
         string Directory,
         string ArtifactPath,
-        string MetadataPath);
+        string MetadataPath,
+        string CchSidecarPath);
 
     private sealed record RouteGraphArtifactFileMetadata(
         string CacheKey,

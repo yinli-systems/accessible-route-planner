@@ -18,6 +18,7 @@ namespace AccessCity.API.Data
         public DbSet<HazardReport> Hazards => Set<HazardReport>();
         public DbSet<InfrastructureAsset> InfrastructureAssets => Set<InfrastructureAsset>();
         public DbSet<AccessibilityVerificationSubmission> AccessibilityVerificationSubmissions => Set<AccessibilityVerificationSubmission>();
+        public DbSet<RouteEdgeOverlay> RouteEdgeOverlays => Set<RouteEdgeOverlay>();
         public DbSet<SupportContactSubmission> SupportContactSubmissions => Set<SupportContactSubmission>();
         public DbSet<FeedIngestionRun> FeedIngestionRuns => Set<FeedIngestionRun>();
         public DbSet<OsmImportJob> OsmImportJobs => Set<OsmImportJob>();
@@ -186,6 +187,38 @@ namespace AccessCity.API.Data
                     .OnDelete(DeleteBehavior.Cascade);
                 entity.HasIndex(e => new { e.InfrastructureAssetId, e.Status, e.SubmittedAtUtc })
                     .HasDatabaseName("IX_accessibility_verifications_asset_status_submitted");
+            });
+
+            builder.Entity<RouteEdgeOverlay>(entity =>
+            {
+                entity.ToTable("route_edge_overlays");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Kind).HasMaxLength(50);
+                entity.Property(e => e.SurfaceType).HasMaxLength(50);
+                entity.Property(e => e.Smoothness).HasMaxLength(50);
+                entity.Property(e => e.Access).HasMaxLength(100);
+
+                if (isRelational)
+                {
+                    entity.Property(e => e.Payload).HasColumnType("jsonb");
+                }
+                else
+                {
+                    entity.Property(e => e.Payload)
+                        .HasConversion(jsonDocumentConverter)
+                        .Metadata.SetValueComparer(jsonDocumentComparer);
+                }
+
+                entity.HasOne(e => e.Submission)
+                    .WithMany()
+                    .HasForeignKey(e => e.SubmissionId)
+                    .OnDelete(DeleteBehavior.SetNull);
+                entity.HasIndex(e => new { e.FromNodeId, e.ToNodeId })
+                    .HasDatabaseName("IX_route_edge_overlays_from_to");
+                entity.HasIndex(e => e.AppliedAtUtc)
+                    .HasDatabaseName("IX_route_edge_overlays_applied_at");
+                entity.HasIndex(e => e.RouteEdgeId)
+                    .HasDatabaseName("IX_route_edge_overlays_route_edge_id");
             });
 
             builder.Entity<SupportContactSubmission>(entity =>

@@ -1,0 +1,103 @@
+# Optional self-hosted OSRM (foot / MLD). Not included in the base kustomization.
+# 1. Build graph files with tools/prepare-osrm-foot.sh
+# 2. Copy data/osrm/birmingham.osrm* into the PVC (or swap the volume for a hostPath)
+# 3. kubectl apply -f deploy/kubernetes/osrm.example.yaml
+# API/worker config maps already point at http://accesscity-osrm:5000/route/v1/foot/
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: accesscity-osrm-graph
+  labels:
+    app: accesscity-osrm
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 4Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: accesscity-osrm
+  labels:
+    app: accesscity-osrm
+spec:
+  strategy:
+    type: Recreate
+  replicas: 1
+  selector:
+    matchLabels:
+      app: accesscity-osrm
+  template:
+    metadata:
+      labels:
+        app: accesscity-osrm
+    spec:
+      initContainers:
+        - name: wait-for-graph
+          image: busybox:1.36
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - test -f /data/birmingham.osrm
+          volumeMounts:
+            - name: osrm-graph
+              mountPath: /data
+              readOnly: true
+      containers:
+        - name: osrm
+          image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+          imagePullPolicy: IfNotPresent
+          args:
+            - osrm-routed
+            - --algorithm
+            - mld
+            - --port
+            - "5000"
+            - /data/birmingham.osrm
+          ports:
+            - containerPort: 5000
+              name: http
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "2000m"
+              memory: "2Gi"
+          volumeMounts:
+            - name: osrm-graph
+              mountPath: /data
+              readOnly: true
+      volumes:
+        - name: osrm-graph
+          persistentVolumeClaim:
+            claimName: accesscity-osrm-graph
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: accesscity-osrm
+  labels:
+    app: accesscity-osrm
+spec:
+  selector:
+    app: accesscity-osrm
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http

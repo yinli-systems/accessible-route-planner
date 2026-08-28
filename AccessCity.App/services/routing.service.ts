@@ -1,4 +1,5 @@
 import { api } from './api';
+import { toRoutingProfile } from './routingProfile';
 
 export type CoordinateRequest = {
   x: number;
@@ -99,6 +100,19 @@ function hasJobId(value: unknown): value is QueuedRouteResponse & { jobId: strin
   return Boolean(value && typeof value === 'object' && typeof (value as QueuedRouteResponse).jobId === 'string');
 }
 
+function normalizeRouteRequest(request: RouteRequest): RouteRequest {
+  if (request.profile == null || request.profile === '') {
+    return request;
+  }
+
+  const profile = toRoutingProfile(request.profile);
+  if (profile === request.profile) {
+    return request;
+  }
+
+  return { ...request, profile };
+}
+
 async function pollRouteJob(jobId: string, attempts = DEFAULT_JOB_POLL_ATTEMPTS): Promise<RouteJobResult> {
   let lastResult: RouteJobResult | null = null;
 
@@ -125,13 +139,13 @@ async function pollRouteJob(jobId: string, attempts = DEFAULT_JOB_POLL_ATTEMPTS)
 
 export const routingService = {
   async getSafePath(request: RouteRequest): Promise<RouteResponse | QueuedRouteResponse> {
-    return api.post<RouteResponse | QueuedRouteResponse>('/routing/safe-path', request, {
+    return api.post<RouteResponse | QueuedRouteResponse>('/routing/safe-path', normalizeRouteRequest(request), {
       skipAuth: true,
     });
   },
 
   async submitSafePathJob(request: RouteRequest): Promise<QueuedRouteResponse> {
-    return api.post<QueuedRouteResponse>('/routing/safe-path/async', request, {
+    return api.post<QueuedRouteResponse>('/routing/safe-path/async', normalizeRouteRequest(request), {
       skipAuth: true,
     });
   },
@@ -161,7 +175,7 @@ export const routingService = {
   async getSafePathOptions(request: RouteRequest): Promise<SafePathOptionsResponse | QueuedRouteResponse> {
     return api.post<SafePathOptionsResponse | QueuedRouteResponse>(
       '/routing/safe-path/options',
-      request,
+      normalizeRouteRequest(request),
       { skipAuth: true }
     );
   },
