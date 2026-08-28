@@ -10,6 +10,8 @@ public class InMemoryMessageBus : IMessageBus
 
     public async Task PublishAsync<T>(T @event, CancellationToken cancellationToken = default) where T : IntegrationEvent
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         List<Func<IntegrationEvent, Task>> handlers;
         lock (_gate)
         {
@@ -23,21 +25,26 @@ public class InMemoryMessageBus : IMessageBus
             handlers = registered.ToList();
         }
 
-        foreach (var handler in handlers)
-        {
-            _ = Task.Run(() => handler(@event), cancellationToken);
-        }
-
-        await Task.CompletedTask;
+        // Keep the in-memory adapter's lifecycle semantics aligned with Kafka:
+        // publishing is complete only after every handler has observed the event.
+        // Fire-and-forget callbacks could outlive a stopping host and lose a
+        // pending route job before its durable state was written.
+        var deliveries = handlers
+            .Select(handler => Task.Run(() => handler(@event), CancellationToken.None))
+            .ToArray();
+        await Task.WhenAll(deliveries);
     }
 
-    public Task SubscribeAsync<T>(Func<T, Task> handler, CancellationToken cancellationToken = default) where T : IntegrationEvent
+    public async Task SubscribeAsync<T>(Func<T, Task> handler, CancellationToken cancellationToken = default) where T : IntegrationEvent
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Func<IntegrationEvent, Task> registeredHandler = e => handler((T)e);
         List<IntegrationEvent> replay;
         lock (_gate)
         {
             var handlers = _handlers.GetOrAdd(typeof(T), _ => new List<Func<IntegrationEvent, Task>>());
-            handlers.Add(e => handler((T)e));
+            handlers.Add(registeredHandler);
 
             replay = new List<IntegrationEvent>();
             if (_pending.TryGetValue(typeof(T), out var queue))
@@ -51,9 +58,30 @@ public class InMemoryMessageBus : IMessageBus
 
         foreach (var @event in replay)
         {
-            _ = Task.Run(() => handler((T)@event), cancellationToken);
+            await Task.Run(() => handler((T)@event), CancellationToken.None);
         }
 
-        return Task.CompletedTask;
+        try
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // A subscription ends normally when its host is stopping.
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                if (_handlers.TryGetValue(typeof(T), out var handlers))
+                {
+                    handlers.Remove(registeredHandler);
+                    if (handlers.Count == 0)
+                    {
+                        _handlers.TryRemove(typeof(T), out _);
+                    }
+                }
+            }
+        }
     }
 }

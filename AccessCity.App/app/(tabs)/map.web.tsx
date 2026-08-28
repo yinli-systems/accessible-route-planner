@@ -361,36 +361,51 @@ export default function MapPageWeb() {
   }, [destinationQuery]);
 
   useEffect(() => {
-    void loadHazards();
-    void loadRecommendedRoute();
+    const loadTask = setTimeout(() => {
+      void loadHazards();
+      void loadRecommendedRoute();
+    }, 0);
+
+    return () => clearTimeout(loadTask);
   }, [loadHazards, loadRecommendedRoute]);
 
   useEffect(() => {
     if (!focusHazardId) return;
 
-    const matchingHazard = hazards.find((hazard) => String(hazard.id) === focusHazardId);
-    if (matchingHazard) {
-      setSelectedHazard(matchingHazard);
-      return;
-    }
+    let cancelled = false;
+    const selectTask = setTimeout(() => {
+      if (cancelled) return;
 
-    if (focusLat !== null && focusLng !== null) {
-      setSelectedHazard({
-        id: focusHazardId,
-        title: focusHazardTitle ?? 'Selected hazard',
-        type: 'reported_hazard',
-        latitude: focusLat,
-        longitude: focusLng,
-        description: 'Selected from the hazard list.',
-        status: 'Reported',
-        locationText: 'Open from hazard list',
-        reportedTime: 'Recently',
-      });
-    }
+      const matchingHazard = hazards.find((hazard) => String(hazard.id) === focusHazardId);
+      if (matchingHazard) {
+        setSelectedHazard(matchingHazard);
+        return;
+      }
+
+      if (focusLat !== null && focusLng !== null) {
+        setSelectedHazard({
+          id: focusHazardId,
+          title: focusHazardTitle ?? 'Selected hazard',
+          type: 'reported_hazard',
+          latitude: focusLat,
+          longitude: focusLng,
+          description: 'Selected from the hazard list.',
+          status: 'Reported',
+          locationText: 'Open from hazard list',
+          reportedTime: 'Recently',
+        });
+      }
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(selectTask);
+    };
   }, [focusHazardId, focusHazardTitle, focusLat, focusLng, hazards]);
 
   useEffect(() => {
-    setNavigationActive(false);
+    const resetTask = setTimeout(() => setNavigationActive(false), 0);
+    return () => clearTimeout(resetTask);
   }, [routeRequest]);
 
   function avoidSelectedHazardInRoute() {

@@ -4,6 +4,7 @@
  */
 
 import { Platform } from 'react-native';
+import { platformShadow } from './platformShadow';
 
 const tintColorLight = '#0a7ea4';
 const tintColorDark = '#fff';
@@ -124,20 +125,22 @@ export const AppTheme = {
     },
   },
   shadow: {
-    card: {
-      shadowColor: '#1B1710',
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.055,
-      shadowRadius: 22,
+    card: platformShadow({
+      color: '#1B1710',
+      offsetX: 0,
+      offsetY: 10,
+      opacity: 0.055,
+      blurRadius: 22,
       elevation: 3,
-    },
-    floating: {
-      shadowColor: '#1B1710',
-      shadowOffset: { width: 0, height: 16 },
-      shadowOpacity: 0.12,
-      shadowRadius: 30,
+    }),
+    floating: platformShadow({
+      color: '#1B1710',
+      offsetX: 0,
+      offsetY: 16,
+      opacity: 0.12,
+      blurRadius: 30,
       elevation: 8,
-    },
+    }),
   },
 } as const;
 

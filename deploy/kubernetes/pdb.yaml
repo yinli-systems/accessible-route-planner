@@ -13,6 +13,18 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
+  name: accesscity-web-pdb
+  labels:
+    app: accesscity-web
+spec:
+  minAvailable: "80%"
+  selector:
+    matchLabels:
+      app: accesscity-web
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
   name: accesscity-worker-pdb
   labels:
     app: accesscity-worker

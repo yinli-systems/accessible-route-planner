@@ -4,6 +4,11 @@ namespace AccessCity.API.Configuration;
 
 public static class PostgresConnectionStringResolver
 {
+    private const string DevelopmentHost = "db";
+    private const string DevelopmentDatabase = "accesscitydb";
+    private const string DevelopmentUsername = "accesscity";
+    private const string DevelopmentPassword = "accesscity123";
+
     public static string Resolve(IConfiguration configuration)
     {
         return Resolve(configuration, configuration.GetSection(PostgresOptions.SectionName).Get<PostgresOptions>() ?? new PostgresOptions());
@@ -58,6 +63,28 @@ public static class PostgresConnectionStringResolver
         return string.IsNullOrWhiteSpace(readOnlyConnectionString)
             ? null
             : ApplyRuntimeOptions(readOnlyConnectionString, options);
+    }
+
+    /// <summary>
+    /// Identifies the repository-only Compose database fallback. Production
+    /// startup must never silently use this password when a deployment secret
+    /// is missing or misspelled.
+    /// </summary>
+    public static bool IsDevelopmentPlaceholder(string connectionString)
+    {
+        try
+        {
+            var builder = new NpgsqlConnectionStringBuilder(connectionString);
+            return string.Equals(builder.Host, DevelopmentHost, StringComparison.OrdinalIgnoreCase)
+                && builder.Port == 5432
+                && string.Equals(builder.Database, DevelopmentDatabase, StringComparison.Ordinal)
+                && string.Equals(builder.Username, DevelopmentUsername, StringComparison.Ordinal)
+                && string.Equals(builder.Password, DevelopmentPassword, StringComparison.Ordinal);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     public static string? GetPrimarySearchPath(string connectionString)

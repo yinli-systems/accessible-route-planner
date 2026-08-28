@@ -100,7 +100,6 @@ export function ScenicHeader({
               activeOpacity={0.86}
               style={styles.action}
               onPress={onActionPress}
-              disabled={!onActionPress}
             >
               <Text style={styles.actionText}>{actionLabel}</Text>
               <Ionicons name={actionIcon} size={15} color={AppTheme.color.textInverse} />

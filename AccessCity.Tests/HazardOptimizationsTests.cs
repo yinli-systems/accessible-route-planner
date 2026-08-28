@@ -103,6 +103,21 @@ public class HazardOptimizationsTests
     }
 
     [Fact]
+    public void HazardSpatialIndex_VersionChangesWhenSnapshotBecomesStaleOrRebuilds()
+    {
+        var index = new HazardSpatialIndex();
+        var initialVersion = index.Version;
+
+        index.MarkStale();
+        var staleVersion = index.Version;
+
+        index.Rebuild(Array.Empty<HazardReport>());
+
+        Assert.True(staleVersion > initialVersion);
+        Assert.True(index.Version > staleVersion);
+    }
+
+    [Fact]
     public void HazardSpatialIndex_QueryNearby_UsesLatitudeAwareLongitudeRadius()
     {
         var index = new HazardSpatialIndex();

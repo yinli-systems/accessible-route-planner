@@ -1,5 +1,6 @@
 using AccessCity.API.Models;
 using AccessCity.API.Models.DTOs;
+using AccessCity.API.Common;
 using AccessCity.API.Security;
 using AccessCity.API.Services;
 using Asp.Versioning;
@@ -9,7 +10,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace AccessCity.API.Controllers;
 
-[Authorize]
+[Authorize(Policy = AccessCityAuthorizationPolicies.AdminOnly)]
 [ApiController]
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/admin/osm")]
@@ -57,7 +58,9 @@ public class AdminOsmController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            return BadRequest(ex.Message);
+            return BadRequest(new ApiError(
+                "OSM import could not be queued.",
+                Detail: ex.Message));
         }
 
     }

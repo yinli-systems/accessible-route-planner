@@ -5,10 +5,12 @@ resources:
   - namespace.yaml
   - configmap.yaml
   - api-deployment.yaml
+  - web-deployment.yaml
   - worker-deployment.yaml
   - vision-deployment.yaml
   - migration-job.yaml
   - service.yaml
+  - web-service.yaml
   - ingress.yaml
   - keda-scaledobject.yaml
   - pdb.yaml

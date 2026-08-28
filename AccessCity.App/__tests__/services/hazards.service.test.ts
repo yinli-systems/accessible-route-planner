@@ -6,6 +6,7 @@ jest.mock('@/services/api', () => ({
     get: jest.fn(),
     post: jest.fn(),
     patch: jest.fn(),
+    request: jest.fn(),
   },
 }));
 

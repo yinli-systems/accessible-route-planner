@@ -37,6 +37,32 @@ public sealed class ApiEdgeCoverageTests : IClassFixture<AccessCityApiFactory>
     }
 
     [Fact]
+    public async Task Admin_osm_import_for_authenticated_non_admin_returns_403()
+    {
+        var client = await _factory.CreateAuthenticatedClientAsync();
+        var response = await client.PostAsync("/api/v1/admin/osm/import", null);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/routing/risk-score")]
+    [InlineData("/api/v1/routing/ai-risk-score")]
+    [InlineData("/api/v1/routing/hazard-blend-risk")]
+    public async Task Risk_endpoints_without_coordinates_return_400(string endpoint)
+    {
+        var response = await _factory.CreateClient().GetAsync(endpoint);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Invalid_tile_coordinate_returns_400()
+    {
+        var client = await _factory.CreateAuthenticatedClientAsync();
+        var response = await client.GetAsync("/api/v1/tiles/10/2048/0.pbf");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Hazards_get_with_status_query_returns_200_or_503()
     {
         var client = _factory.CreateClient();
@@ -85,5 +111,15 @@ public sealed class ApiEdgeCoverageTests : IClassFixture<AccessCityApiFactory>
         var json = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
         Assert.True(json.TryGetProperty("overpassEndpoint", out _) || json.TryGetProperty("OverpassEndpoint", out _));
         Assert.True(json.TryGetProperty("notes", out _) || json.TryGetProperty("Notes", out _));
+    }
+
+    [Fact]
+    public async Task Responses_include_correlation_id_header()
+    {
+        var response = await _factory.CreateClient().GetAsync("/health");
+
+        Assert.True(response.Headers.TryGetValues("X-Correlation-Id", out var values));
+        var correlationId = Assert.Single(values);
+        Assert.False(string.IsNullOrWhiteSpace(correlationId));
     }
 }

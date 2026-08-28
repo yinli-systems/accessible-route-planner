@@ -1,0 +1,8 @@
+services:
+  api:
+    environment:
+      # Deliberately unreachable loopback endpoint for the disposable OSRM
+      # failure drill. The API's bounded dependency guard must return its
+      # documented fallback instead of hanging or returning an unhandled 500.
+      ExternalApis__Osrm__BaseUrl: http://127.0.0.1:9/route/v1/foot/
+      ExternalApis__Osrm__TimeoutSeconds: "1"

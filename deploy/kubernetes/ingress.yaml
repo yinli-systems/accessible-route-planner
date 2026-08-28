@@ -4,8 +4,15 @@ metadata:
   name: accesscity-api
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
 spec:
   ingressClassName: nginx
+  tls:
+    # Provision this secret through cert-manager or your cloud certificate
+    # manager before enabling the production ingress.
+    - hosts:
+        - api.example.com
+      secretName: accesscity-api-tls
   rules:
     - host: api.example.com
       http:
@@ -15,5 +22,31 @@ spec:
             backend:
               service:
                 name: accesscity-api
+                port:
+                  name: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: accesscity-web
+  annotations:
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    # Provision this secret through cert-manager or your cloud certificate
+    # manager before enabling the production ingress.
+    - hosts:
+        - app.example.com
+      secretName: accesscity-web-tls
+  rules:
+    - host: app.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: accesscity-web
                 port:
                   name: http

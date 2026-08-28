@@ -57,7 +57,7 @@ public sealed class SpatialQueryService : ISpatialQueryService
                 return await QueryCachedPoiAsync(lat, lng, radius, timeout.Token);
             },
             PoiCacheOptions,
-            cancellationToken: CancellationToken.None);
+            cancellationToken: cancellationToken);
 #pragma warning restore EXTEXP0018
 
         return cached.Select(ToPointOfInterest).ToList();

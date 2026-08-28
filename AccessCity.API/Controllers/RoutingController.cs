@@ -34,6 +34,7 @@ public class RoutingController : ControllerBase
     private readonly IRouteCacheService _routeCache;
     private readonly IRouteOptionsCacheService _routeOptionsCache;
     private readonly IRiskScoreCacheService _riskScoreCache;
+    private readonly IHazardSpatialIndex _hazardSpatialIndex;
     private readonly IRouteGraphStatusService _routeGraphStatus;
     private readonly AccessCityMetrics _metrics;
     private readonly RoutingOptions _routingOptions;
@@ -49,6 +50,7 @@ public class RoutingController : ControllerBase
         IRouteCacheService routeCache,
         IRouteOptionsCacheService routeOptionsCache,
         IRiskScoreCacheService riskScoreCache,
+        IHazardSpatialIndex hazardSpatialIndex,
         IRouteGraphStatusService routeGraphStatus,
         AccessCityMetrics metrics,
         IOptions<RoutingOptions> routingOptions)
@@ -63,6 +65,7 @@ public class RoutingController : ControllerBase
         _routeCache = routeCache;
         _routeOptionsCache = routeOptionsCache;
         _riskScoreCache = riskScoreCache;
+        _hazardSpatialIndex = hazardSpatialIndex;
         _routeGraphStatus = routeGraphStatus;
         _metrics = metrics;
         _routingOptions = routingOptions.Value;
@@ -189,6 +192,7 @@ public class RoutingController : ControllerBase
     [RequestTimeout(AccessCityRequestTimeoutPolicies.RouteAsyncSubmit)]
     [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiError), StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> SubmitSafePathJob(
         [FromBody] RouteRequest request,
         CancellationToken cancellationToken)
@@ -403,10 +407,15 @@ public class RoutingController : ControllerBase
         [FromQuery] RiskScoreRequestDto request,
         CancellationToken cancellationToken = default)
     {
+        if (!HasRequiredRiskCoordinates(request))
+        {
+            return BadRequest(new ApiError("lat and lng query parameters are required and must be finite WGS-84 coordinates."));
+        }
+
         var cappedRadius = Math.Min(
             Math.Max(0, request.Radius),
             Math.Max(1, _routingOptions.MaxRiskQueryRadiusMetres));
-        var cacheKey = _riskScoreCache.BuildKey(request.Lat, request.Lng, cappedRadius);
+        var cacheKey = BuildRiskCacheKey("risk-score", request.Lat, request.Lng, cappedRadius);
         var result = await _riskScoreCache.GetOrComputeAsync(
             cacheKey,
             async token =>
@@ -431,10 +440,15 @@ public class RoutingController : ControllerBase
         [FromQuery] RiskScoreRequestDto request,
         CancellationToken cancellationToken = default)
     {
+        if (!HasRequiredRiskCoordinates(request))
+        {
+            return BadRequest(new ApiError("lat and lng query parameters are required and must be finite WGS-84 coordinates."));
+        }
+
         var cappedRadius = Math.Min(
             Math.Max(0, request.Radius),
             Math.Max(1, _routingOptions.MaxRiskQueryRadiusMetres));
-        var cacheKey = _riskScoreCache.BuildKey("ai-risk-score", request.Lat, request.Lng, cappedRadius);
+        var cacheKey = BuildRiskCacheKey("ai-risk-score", request.Lat, request.Lng, cappedRadius);
         var result = await _riskScoreCache.GetOrComputeAsync(
             cacheKey,
             async token =>
@@ -459,10 +473,15 @@ public class RoutingController : ControllerBase
         [FromQuery] RiskScoreRequestDto request,
         CancellationToken cancellationToken = default)
     {
+        if (!HasRequiredRiskCoordinates(request))
+        {
+            return BadRequest(new ApiError("lat and lng query parameters are required and must be finite WGS-84 coordinates."));
+        }
+
         var cappedRadius = Math.Min(
             Math.Max(0, request.Radius),
             Math.Max(1, _routingOptions.MaxRiskQueryRadiusMetres));
-        var cacheKey = _riskScoreCache.BuildKey("hazard-blend-risk", request.Lat, request.Lng, cappedRadius);
+        var cacheKey = BuildRiskCacheKey("hazard-blend-risk", request.Lat, request.Lng, cappedRadius);
         var result = await _riskScoreCache.GetOrComputeAsync(
             cacheKey,
             async token =>
@@ -481,6 +500,20 @@ public class RoutingController : ControllerBase
         var hazardContext = RouteRequestFingerprint.HazardContext(hazards);
         var graphVersion = await _routeGraphStatus.GetVersionAsync(cancellationToken);
         return $"{hazardContext}:graph:{graphVersion}";
+    }
+
+    private string BuildRiskCacheKey(
+        string prefix,
+        double latitude,
+        double longitude,
+        double radiusMetres)
+    {
+        var hazardSnapshotVersion = _hazardSpatialIndex.Version;
+        return _riskScoreCache.BuildKey(
+            $"{prefix}:hazards-v{hazardSnapshotVersion}",
+            latitude,
+            longitude,
+            radiusMetres);
     }
 
     private void RecordSafePath(Stopwatch stopwatch, string outcome) =>
@@ -507,6 +540,14 @@ public class RoutingController : ControllerBase
         return request.Preferences?.Any(preference =>
             string.Equals(preference, "wheelchair", StringComparison.OrdinalIgnoreCase)) == true;
     }
+
+    private bool HasRequiredRiskCoordinates(RiskScoreRequestDto request) =>
+        Request.Query.ContainsKey("lat")
+        && Request.Query.ContainsKey("lng")
+        && double.IsFinite(request.Lat)
+        && double.IsFinite(request.Lng)
+        && request.Lat is >= -90 and <= 90
+        && request.Lng is >= -180 and <= 180;
 
     private TimeSpan GetAsyncFirstCacheProbeBudget()
     {

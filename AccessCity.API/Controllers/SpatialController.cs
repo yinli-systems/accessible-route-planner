@@ -40,12 +40,14 @@ public class SpatialController : ControllerBase
     [ProducesResponseType(typeof(IEnumerable<PointOfInterest>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<IEnumerable<PointOfInterest>>> GetPointsOfInterest(
-        [FromQuery] double lat,
-        [FromQuery] double lng,
+        [FromQuery] double? lat,
+        [FromQuery] double? lng,
         [FromQuery] double radius = 1000,
         CancellationToken cancellationToken = default)
     {
-        if (lat < -90 || lat > 90 || lng < -180 || lng > 180)
+        if (!lat.HasValue || !lng.HasValue
+            || !double.IsFinite(lat.Value) || !double.IsFinite(lng.Value)
+            || lat is < -90 or > 90 || lng is < -180 or > 180)
         {
             return BadRequest(new ApiError("Invalid coordinates."));
         }
@@ -55,7 +57,7 @@ public class SpatialController : ControllerBase
             return BadRequest(new ApiError("Radius must be between 1 and 10000 metres."));
         }
 
-        var points = await _spatialQueries.GetPointsOfInterestAsync(lat, lng, radius, cancellationToken);
+        var points = await _spatialQueries.GetPointsOfInterestAsync(lat.Value, lng.Value, radius, cancellationToken);
         return Ok(points);
     }
 

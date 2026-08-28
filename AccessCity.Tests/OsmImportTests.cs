@@ -19,7 +19,7 @@ public class OsmImportTests : IClassFixture<AccessCityApiFactory>
     [Fact]
     public async Task ImportJobsEndpoint_Queues_Background_Osm_Import()
     {
-        var client = await _factory.CreateAuthenticatedClientAsync();
+        var client = await _factory.CreateAdminAuthenticatedClientAsync();
         var response = await client.PostAsync("/api/v1/admin/osm/import-jobs", content: null);
         response.EnsureSuccessStatusCode();
 
@@ -40,7 +40,7 @@ public class OsmImportTests : IClassFixture<AccessCityApiFactory>
     [Fact]
     public async Task ImportEndpoint_Persists_RouteGraph_Infrastructure_And_Run_Audit()
     {
-        var client = await _factory.CreateAuthenticatedClientAsync();
+        var client = await _factory.CreateAdminAuthenticatedClientAsync();
         var response = await client.PostAsync("/api/v1/admin/osm/import", content: null);
         response.EnsureSuccessStatusCode();
 

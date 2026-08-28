@@ -43,7 +43,7 @@ public sealed class OfflineMapBundleService : IOfflineMapBundleService
         CancellationToken cancellationToken)
     {
         var bounds = new Envelope(minLng, maxLng, minLat, maxLat);
-        var hazards = await _spatialCache.GetHazardsInBoundsAsync(bounds);
+        var hazards = await _spatialCache.GetHazardsInBoundsAsync(bounds, cancellationToken);
 
         var infrastructure = await _dbContext.InfrastructureAssets
             .FromSqlInterpolated($"""

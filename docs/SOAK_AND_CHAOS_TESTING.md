@@ -8,6 +8,49 @@ Use this after the short distributed k6 run passes. The soak job keeps steady pr
 - Postgres/PostGIS connection pools
 - async-first safe-path cache miss handling
 
+For a local disposable-stack check, use Docker Desktop only. The script refuses
+Colima/Podman, explicitly targets the `desktop-linux` context, and removes only
+its own `accesscity-drill` Compose project on exit.
+It exercises two-API-replica failover, OSRM fault/recovery, and Redis/Postgres
+fault/recovery:
+
+```bash
+DRILL_CONFIRM=YES tools/run-docker-desktop-resilience-drill.sh
+```
+
+The drill records initial health, API replica failover, PostgreSQL backup
+creation, Redis and Postgres readiness failures, recovery health, and an actual
+restore into an isolated disposable database under `work/resilience-drill-*/`.
+It is local evidence, not a substitute for a staging/Kubernetes database
+failover result.
+
+After all tests, the explicitly authorized Panthera cleanup is separate and
+scope-checked:
+
+```bash
+PANTHERA_CLEANUP_CONFIRM=YES tools/cleanup-panthera-docker-desktop.sh
+```
+
+It requires the Docker Desktop context/engine, matches only Panthera-named
+containers, volumes, networks, and images, and never runs `docker system prune`.
+
+To exercise OSRM fallback and recovery, start the disposable stack with the
+fault override, call the safe-path endpoint, then recreate the API with the
+normal Compose file:
+
+```bash
+docker --context desktop-linux compose -f docker-compose.yml -f docker-compose.osrm-fault.yml \
+  up -d --force-recreate api
+curl -sS -X POST http://127.0.0.1:8080/api/v1/routing/safe-path \
+  -H 'Content-Type: application/json' \
+  -d '{"start":{"x":-1.8904,"y":52.4862},"end":{"x":-1.8894,"y":52.4862},"profile":"standard","safetyWeight":0.5,"preferences":[]}'
+docker --context desktop-linux compose up -d --force-recreate api
+```
+
+The response must be a documented fallback/availability status, never an
+unbounded request or an unhandled 500; record the response and post-recovery
+readiness with the drill artifacts.
+
 ## Run the Soak Test
 
 ```bash
@@ -66,3 +109,9 @@ kubectl -n accesscity rollout status deploy/accesscity-api
 ```
 
 Expected result: API traffic stays bounded by local PostGIS/cache work; public Overpass, Police, environmental, and weather APIs do not sit on the request hot path.
+
+The async route job store also persists the request payload in Redis alongside a
+pending-job index. The recovery hosted service scans that index after startup
+and periodically thereafter, so a Redis/Kafka startup race is retried instead
+of permanently losing the first scan. Kafka redelivery remains the primary
+worker-level retry mechanism.

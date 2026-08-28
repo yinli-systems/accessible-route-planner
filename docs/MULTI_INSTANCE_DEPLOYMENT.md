@@ -50,6 +50,11 @@ Route jobs are persisted to distributed cache for cross-replica polling; poll
 `GET /api/v1/routing/jobs/{jobId}` after `POST /api/v1/routing/safe-path/async`.
 OSM import jobs are persisted in `osm_import_jobs`; poll
 `GET /api/v1/admin/osm/import-jobs/{jobId}` after `POST /import-jobs`.
+The API fails closed outside Development if `ConnectionStrings:Redis` is absent,
+because silently falling back to an in-process cache would make job recovery and
+cross-replica polling non-durable. Production Kafka mode likewise rejects the
+repository's loopback `localhost:9092` default and requires an explicit broker
+address.
 
 ## Shared Cache
 

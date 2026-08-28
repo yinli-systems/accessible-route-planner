@@ -8,13 +8,30 @@ The project is built for safe, reproducible route decisions: AI assistance is li
 
 AccessCity is an active pre-production system. The local and Kubernetes deployment paths are wired for API replicas, background workers, Kafka, Redis, PostGIS/PgBouncer, observability, SLO alerts, and route graph artifact profiling, but it is not an emergency service and has not yet been proven at global production scale.
 
-Current verified baseline:
+Current verification status (2026-08-07):
 
-- Distributed k6 run: 6 API pods, 2 worker pods, 3 Postgres instances, 3 PgBouncer pods, 3 Kafka brokers, Redis; 145,334 requests, 440 req/s, 0 HTTP failures, safe-path p95 167.56 ms in the checked-in scenario.
-- City graph profile: Birmingham OSM extract, 661,852 nodes, 1,428,512 directed edges, 1,419 shards, 225.7 MB packed source shard artifacts.
-- Full backend test suite: 264 xUnit tests passing in Release mode on the current branch.
+- Frontend static and unit gates pass: Expo Doctor 20/20, npm audit with zero
+  vulnerabilities, lint, TypeScript, and Jest 46 suites/135 tests.
+- Frontend web export passes. Playwright 1.62.1 executed the local web suite in
+  installed Google Chrome: 10 local/mock tests passed and 2 real-staging tests
+  were skipped because no HTTPS staging URL and test credentials are configured.
+  This is local UI evidence only; the real HTTPS staging-gateway gate remains
+  required.
+- Backend Release build and format verification pass with 0 warnings and 0
+  errors; the route-worker/recovery message-bus lifecycle and production-config
+  regression tests pass 14/14. The current full suite attempt is 142 passed /
+  185 failed out of 327;
+  the failures stop at connection refused on `127.0.0.1:5432` because Docker
+  Desktop remains locked. Host-side tests now map the Compose-only `db` name to
+  `ACCESSCITY_TEST_POSTGRES_HOST`/`ACCESSCITY_TEST_POSTGRES_PORT`. City-sized
+  sustained load, dependency-failure drills, and restore drill still require
+  an unlocked Docker Desktop engine.
 
-See [K6 load results](docs/K6_LOAD_TEST_RESULTS.md), [route graph preprocessing](docs/ROUTE_GRAPH_PREPROCESSING.md), and [distributed load testing](docs/DISTRIBUTED_LOAD_TESTING.md) for methodology and limits.
+Historical k6 and Birmingham graph figures in the linked reports are retained
+for methodology and comparison, but are not current production-release
+evidence until reproduced in this verification run.
+
+See [dependency upgrades](docs/DEPENDENCY_UPGRADES.md), [K6 load results](docs/K6_LOAD_TEST_RESULTS.md), [route graph preprocessing](docs/ROUTE_GRAPH_PREPROCESSING.md), and [distributed load testing](docs/DISTRIBUTED_LOAD_TESTING.md) for methodology and limits.
 
 ## What It Does
 
@@ -43,7 +60,7 @@ Module boundaries are documented in [Modular Architecture](docs/MODULAR_ARCHITEC
 ## Prerequisites
 
 - [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
-- Node.js 20 LTS
+- Node.js 22.13+ (see `AccessCity.App/.nvmrc`)
 - Docker Desktop or Docker Engine with Compose
 - Optional: `kubectl`, `kustomize`, and a Kubernetes cluster for distributed validation
 
@@ -52,7 +69,7 @@ Module boundaries are documented in [Modular Architecture](docs/MODULAR_ARCHITEC
 Run the API, PostGIS, Redis, Kafka, and the routing/import worker:
 
 ```bash
-docker compose --profile worker up -d --build
+docker --context desktop-linux compose --profile worker up -d --build
 ```
 
 The API is exposed through the local gateway at:
@@ -64,6 +81,7 @@ http://localhost:8080
 Useful local endpoints:
 
 - `GET /health`
+- `GET /health/live`
 - `GET /health/ready`
 - Development OpenAPI: `http://localhost:8080/openapi/v1.json`
 - Development Scalar UI: `http://localhost:8080/scalar/v1`
@@ -71,7 +89,7 @@ Useful local endpoints:
 Stop the stack:
 
 ```bash
-docker compose --profile worker down
+docker --context desktop-linux compose --profile worker down
 ```
 
 ## Run the API on the Host
@@ -79,7 +97,7 @@ docker compose --profile worker down
 Keep only the backing services in Docker, then run the API locally:
 
 ```bash
-docker compose up -d db redis kafka
+docker --context desktop-linux compose up -d db redis kafka
 
 cd AccessCity.API
 export ASPNETCORE_ENVIRONMENT=Development

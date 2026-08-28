@@ -42,15 +42,25 @@ public static class WebApplicationExtensions
         app.UseCors();
         app.UseAuthentication();
         app.UseAuthorization();
-        app.UseMiddleware<TrafficBackpressureMiddleware>();
+        app.UseMiddleware<WebCookieCsrfMiddleware>();
         app.UseRequestTimeouts();
         app.UseSerilogRequestLogging();
         app.UseRateLimiter();
+        app.UseMiddleware<TrafficBackpressureMiddleware>();
         app.MapControllers();
         app.MapHub<HazardAlertHub>("/hubs/hazard-alerts");
 
         app.MapHealthChecks("/health", new HealthCheckOptions
         {
+            Predicate = _ => false
+        })
+            .DisableRateLimiting()
+            .DisableRequestTimeout();
+        app.MapHealthChecks("/health/live", new HealthCheckOptions
+        {
+            // Liveness must only answer whether the process is alive. Dependency
+            // checks belong to readiness so a transient Postgres/Redis outage
+            // does not cause Kubernetes to restart every replica.
             Predicate = _ => false
         })
             .DisableRateLimiting()

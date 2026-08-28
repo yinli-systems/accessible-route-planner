@@ -11,12 +11,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { hazardsService } from '@/services/hazards.service';
 import HazardDetailsModal from '@/components/MapView/HazardDetailsModal';
 import { Hazard as HazardType } from '@/components/MapView/MapTypes';
 import { AppTheme } from '@/constants/theme';
+import { platformShadow } from '@/constants/platformShadow';
 import { DEFAULT_CITY_NAME, DEFAULT_MAP_CENTER } from '@/constants/defaultMapRegion';
 
 type HazardStatus = 'Reported' | 'Acknowledged' | 'Resolved';
@@ -628,8 +628,8 @@ export default function Hazard() {
                     activeOpacity={0.84}
                     accessibilityRole="button"
                     accessibilityLabel="Load more hazards"
-                    disabled={!hasMore || isLoadingMore}
-                    onPress={() => void loadMoreHazards()}
+                    accessibilityState={{ disabled: !hasMore || isLoadingMore, busy: isLoadingMore }}
+                    onPress={hasMore && !isLoadingMore ? () => void loadMoreHazards() : undefined}
                     style={[styles.pageButton, hasMore && styles.pageButtonActive]}
                   >
                     <Ionicons name="chevron-forward" size={15} color={hasMore ? AppTheme.color.text : AppTheme.color.textSubtle} />
@@ -828,11 +828,14 @@ const styles = StyleSheet.create({
   },
   filterButtonActive: {
     backgroundColor: AppTheme.color.primary,
-    shadowColor: AppTheme.color.primaryDark,
-    shadowOpacity: 0.16,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 3,
+    ...platformShadow({
+      color: AppTheme.color.primaryDark,
+      offsetX: 0,
+      offsetY: 4,
+      opacity: 0.16,
+      blurRadius: 8,
+      elevation: 3,
+    }),
   },
   filterText: {
     color: AppTheme.color.textMuted,

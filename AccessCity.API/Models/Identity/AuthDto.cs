@@ -20,6 +20,16 @@ namespace AccessCity.API.Models.Identity
         string FullName
     );
 
+    public record AuthSessionResponse(
+        string Email,
+        string FullName
+    );
+
+    // Web sessions read the refresh token from an HttpOnly cookie and may send
+    // an empty JSON body. Keep native validation in the controller so MVC does
+    // not reject cookie-session requests before the action can inspect it.
+    public record RefreshTokenRequest(string? Token);
+
     public record ForgotPasswordRequest(
         [Required, EmailAddress] string Email
     );

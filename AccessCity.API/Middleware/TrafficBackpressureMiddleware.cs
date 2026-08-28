@@ -9,9 +9,10 @@ using Microsoft.Extensions.Options;
 namespace AccessCity.API.Middleware;
 
 /// <summary>
-/// Path-aware backpressure for high-cost API surfaces. The built-in global limiter
-/// protects total request volume; this middleware protects specific hot paths before
-/// they can consume database connections, Kafka dispatch capacity, or route workers.
+/// Applies one endpoint-class limiter after the built-in global limiter. The endpoint
+/// policy names still have no-op registrations for ASP.NET endpoint metadata, but the
+/// actual endpoint-class budget is enforced here exactly once; enforcing both layers
+/// would charge a request twice and make capacity unpredictable.
 /// </summary>
 public sealed class TrafficBackpressureMiddleware
 {
@@ -107,7 +108,8 @@ public sealed class TrafficBackpressureMiddleware
         var path = context.Request.Path.Value?.ToLowerInvariant() ?? string.Empty;
         var method = context.Request.Method;
 
-        if (path is "/health" or "/health/ready" || path.StartsWith("/hubs/", StringComparison.Ordinal))
+        if (path is "/health" or "/health/live" or "/health/ready"
+            || path.StartsWith("/hubs/", StringComparison.Ordinal))
         {
             return null;
         }

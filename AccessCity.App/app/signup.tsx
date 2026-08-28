@@ -21,6 +21,7 @@ import { useAuth } from "@/context/AuthContext";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { useFormAnimation } from "@/hooks/use-form-animation";
 import { AppTheme } from "@/constants/theme";
+import { platformShadow } from "@/constants/platformShadow";
 import { authService } from "@/services/auth.service";
 
 export default function SignupScreen() {
@@ -318,11 +319,14 @@ const styles = StyleSheet.create({
   mainButtonContainer: {
     marginTop: 8,
     borderRadius: AppTheme.radius.lg,
-    shadowColor: AppTheme.color.primary,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    elevation: 6,
+    ...platformShadow({
+      color: AppTheme.color.primary,
+      offsetX: 0,
+      offsetY: 10,
+      opacity: 0.25,
+      blurRadius: 20,
+      elevation: 6,
+    }),
   },
   mainButton: {
     height: 60,

@@ -4,6 +4,17 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+if [[ "$(docker context show 2>/dev/null || true)" != "desktop-linux" ]]; then
+  echo "Refusing to run: Docker context is not desktop-linux." >&2
+  exit 2
+fi
+
+docker_os="$(docker --context desktop-linux info --format '{{.OperatingSystem}}' 2>/dev/null || true)"
+if [[ "$docker_os" != *"Docker Desktop"* ]]; then
+  echo "Refusing to run: Docker Desktop is unavailable (reported: ${docker_os:-unavailable})." >&2
+  exit 2
+fi
+
 mkdir -p data/osm
 mkdir -p data/route-graph-artifacts
 chmod ugo+rwx data/route-graph-artifacts
@@ -43,14 +54,14 @@ if [[ "${Routing__RouteGraphProfileUseOsmExtract:-true}" == "true" ]]; then
   echo "Skipping PostGIS/Redis startup; offline OSM extract profile does not need runtime services"
 else
   echo "Starting PostGIS and Redis"
-  docker compose up -d db redis
+  docker --context desktop-linux compose up -d db redis
 fi
 
 echo "Building API image"
-docker compose build api
+docker --context desktop-linux compose build api
 
 echo "Running route graph profile command"
-docker compose run --rm --no-deps \
+docker --context desktop-linux compose run --rm --no-deps \
   -e Messaging__UseKafka=false \
   -e Postgres__AutoMigrate=false \
   -e Postgres__AutoSchemaMaintenance=false \
@@ -74,7 +85,7 @@ docker compose run --rm --no-deps \
   -e Routing__RouteGraphMaxAltPreprocessedNodes="${Routing__RouteGraphMaxAltPreprocessedNodes:-60000}" \
   -e Routing__RouteGraphProfileUseOsmExtract="${Routing__RouteGraphProfileUseOsmExtract:-true}" \
   -e Routing__RouteGraphProfileOutputPath="${Routing__RouteGraphProfileOutputPath:-/app/route-graph-artifacts/profile-report.json}" \
-  -e Routing__RouteGraphProfileFailOnQualityGate="${Routing__RouteGraphProfileFailOnQualityGate:-false}" \
+  -e Routing__RouteGraphProfileFailOnQualityGate="${Routing__RouteGraphProfileFailOnQualityGate:-true}" \
   -e Routing__RouteGraphProfileMaxRedisPayloadBytes="${Routing__RouteGraphProfileMaxRedisPayloadBytes:-8388608}" \
   -e Routing__RouteGraphProfileMaxArtifactBytes="${Routing__RouteGraphProfileMaxArtifactBytes:-33554432}" \
   -e Routing__RouteGraphProfileMaxColdLoadMilliseconds="${Routing__RouteGraphProfileMaxColdLoadMilliseconds:-2000}" \

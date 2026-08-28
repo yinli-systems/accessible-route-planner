@@ -1,9 +1,11 @@
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 import { authService } from '@/services/auth.service';
 import { api } from '@/services/api';
 
 jest.mock('@/services/api', () => ({
   api: {
+    get: jest.fn(),
     post: jest.fn(),
     request: jest.fn(),
   },
@@ -53,6 +55,35 @@ describe('authService', () => {
     await expect(authService.getSession()).resolves.toBeNull();
   });
 
+  it('web session bootstrap remains refreshable instead of forcing skipAuth', async () => {
+    const originalPlatform = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+    try {
+      jest.mocked(api.get).mockResolvedValue({ email: 'web@example.com', fullName: 'Web User' });
+
+      await expect(authService.getSession()).resolves.toEqual({
+        token: '',
+        refreshToken: null,
+        user: { email: 'web@example.com', fullName: 'Web User' },
+      });
+      expect(api.get).toHaveBeenCalledWith('/auth/session');
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatform });
+    }
+  });
+
+  it('repairs a corrupt stored profile while applying the requested update', async () => {
+    (SecureStore.getItemAsync as jest.Mock).mockResolvedValue('{not-json');
+
+    await authService.updateStoredUser({ fullName: 'Recovered User' });
+
+    expect(SecureStore.setItemAsync).toHaveBeenCalledWith(
+      'ac_user_data',
+      JSON.stringify({ fullName: 'Recovered User' }),
+      undefined,
+    );
+  });
+
   it('forgotPassword posts email with skipAuth', async () => {
     jest.mocked(api.post).mockResolvedValue({ message: 'sent' });
 
@@ -88,8 +119,12 @@ describe('authService', () => {
     await authService.logout();
 
     expect(api.request).toHaveBeenCalledWith(
-      expect.stringContaining('/auth/revoke-token?token='),
-      expect.objectContaining({ method: 'POST', skipAuth: true }),
+      '/auth/revoke-token',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ token: 'refresh-val' }),
+        skipAuth: true,
+      }),
     );
     expect(SecureStore.deleteItemAsync).toHaveBeenCalled();
   });

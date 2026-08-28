@@ -214,8 +214,8 @@ export default function ReportHazardModal({
 
                   <TouchableOpacity
                     style={[styles.nextButton, !selectedReportType && styles.nextButtonDisabled]}
-                    onPress={onNext}
-                    disabled={!selectedReportType}
+                    onPress={selectedReportType ? onNext : undefined}
+                    accessibilityState={{ disabled: !selectedReportType }}
                   >
                     <Text style={[styles.nextButtonText, !selectedReportType && styles.nextButtonTextDisabled]}>
                       Next
@@ -444,8 +444,8 @@ export default function ReportHazardModal({
 
                   <TouchableOpacity
                     style={[styles.nextButton, !canSubmit && styles.nextButtonDisabled]}
-                    onPress={onSubmit}
-                    disabled={!canSubmit}
+                    onPress={canSubmit ? onSubmit : undefined}
+                    accessibilityState={{ disabled: !canSubmit }}
                   >
                     <Text style={[styles.nextButtonText, !canSubmit && styles.nextButtonTextDisabled]}>
                       {canSubmit ? 'Submit' : 'Need location'}
@@ -568,7 +568,7 @@ function formatPhotoAnalysisText(summary: ReportPhotoAiAnalysisSummary) {
 const styles = StyleSheet.create({
   modalRoot: { flex: 1, justifyContent: 'flex-end' },
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(23, 21, 16, 0.28)',
   },
   sheetWrapper: {

@@ -53,6 +53,12 @@ public interface IHazardSpatialIndex
     bool RequiresAuthoritativeRefresh { get; }
 
     /// <summary>
+    /// Monotonically increasing snapshot version used to prevent derived caches
+    /// from serving risk scores computed from an older hazard snapshot.
+    /// </summary>
+    long Version { get; }
+
+    /// <summary>
     /// Marks the snapshot as stale after a local hazard write.
     /// </summary>
     void MarkStale();
@@ -67,6 +73,7 @@ public sealed class HazardSpatialIndex : IHazardSpatialIndex
 
     private volatile HazardSnapshot _snapshot = HazardSnapshot.Empty;
     private volatile bool _requiresAuthoritativeRefresh;
+    private long _version;
 
     /// <inheritdoc/>
     public int Count => _snapshot.Hazards.Count;
@@ -76,6 +83,9 @@ public sealed class HazardSpatialIndex : IHazardSpatialIndex
 
     /// <inheritdoc/>
     public bool RequiresAuthoritativeRefresh => _requiresAuthoritativeRefresh;
+
+    /// <inheritdoc/>
+    public long Version => Interlocked.Read(ref _version);
 
     /// <summary>
     /// Atomically replaces the current spatial index with a new one built from
@@ -96,12 +106,14 @@ public sealed class HazardSpatialIndex : IHazardSpatialIndex
 
         _snapshot = new HazardSnapshot(tree, hazards, true);
         _requiresAuthoritativeRefresh = false;
+        Interlocked.Increment(ref _version);
     }
 
     /// <inheritdoc/>
     public void MarkStale()
     {
         _requiresAuthoritativeRefresh = true;
+        Interlocked.Increment(ref _version);
     }
 
     /// <inheritdoc/>

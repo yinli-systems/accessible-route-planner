@@ -3,6 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import MapLibreGL from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { DEFAULT_MAP_CENTER_LNG_LAT } from '../../constants/defaultMapRegion';
+import { platformShadow } from '../../constants/platformShadow';
 import { Hazard } from '../../models/spatial';
 import { API_BASE_URL } from '../../services/api';
 
@@ -180,7 +181,7 @@ export default function WebMapView({
       });
     } catch (error) {
       console.warn('Map renderer unavailable; using static fallback:', error);
-      setMapUnavailable(true);
+      queueMicrotask(() => setMapUnavailable(true));
       return;
     }
 
@@ -436,10 +437,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#E85D2A',
     borderWidth: 3,
     borderColor: '#FFFDF7',
-    shadowColor: '#1A1710',
-    shadowOpacity: 0.16,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
+    ...platformShadow({
+      color: '#1A1710',
+      offsetX: 0,
+      offsetY: 3,
+      opacity: 0.16,
+      blurRadius: 10,
+    }),
   },
   fallbackLabel: {
     position: 'absolute',

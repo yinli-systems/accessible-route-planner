@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -18,6 +19,7 @@ using AccessCity.API.Validators;
 using FluentValidation;
 using FluentValidation.AspNetCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Identity;
@@ -55,6 +57,8 @@ public static class DependencyInjection
 
         bool useKafka = configuration.GetValue<bool>("Messaging:UseKafka");
 
+        ValidateProductionKafkaConfiguration(configuration, useKafka);
+
         if (useKafka)
         {
             services.AddSingleton<KafkaMessageBus>();
@@ -75,6 +79,14 @@ public static class DependencyInjection
     public static IServiceCollection AddDatabase(this IServiceCollection services, IConfiguration configuration, IWebHostEnvironment env)
     {
         var postgresOptions = configuration.GetSection(PostgresOptions.SectionName).Get<PostgresOptions>() ?? new PostgresOptions();
+        var resolvedConnectionString = PostgresConnectionStringResolver.Resolve(configuration, postgresOptions);
+        if (!env.IsDevelopment() && PostgresConnectionStringResolver.IsDevelopmentPlaceholder(resolvedConnectionString))
+        {
+            throw new InvalidOperationException(
+                "The development PostgreSQL connection string cannot be used outside Development. "
+                + "Configure DATABASE_URL, DIRECT_DATABASE_URL, or Postgres:ConnectionString with a deployment secret.");
+        }
+
         var dbContextPoolSize = Math.Max(1, postgresOptions.DbContextPoolSize);
 
         services.AddDbContextPool<AppDbContext>((serviceProvider, options) =>
@@ -193,10 +205,13 @@ public static class DependencyInjection
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
+        ValidateProductionDistributedCacheConfiguration(configuration);
+
         services.Configure<PostgresOptions>(configuration.GetSection(PostgresOptions.SectionName));
         services.AddSingleton<AccessCityMetrics>();
 
-        var redisConnection = configuration.GetConnectionString("Redis");
+        var redisConnection = configuration.GetConnectionString("Redis")
+            ?? configuration["REDIS_CONNECTION"];
         if (!string.IsNullOrWhiteSpace(redisConnection))
         {
             services.AddSingleton<IConnectionMultiplexer>(_ =>
@@ -231,6 +246,47 @@ public static class DependencyInjection
 
         return services;
     }
+
+    private static void ValidateProductionDistributedCacheConfiguration(IConfiguration configuration)
+    {
+        if (!IsProduction(configuration))
+        {
+            return;
+        }
+
+        var redisConnection = configuration.GetConnectionString("Redis")
+            ?? configuration["REDIS_CONNECTION"];
+        if (string.IsNullOrWhiteSpace(redisConnection))
+        {
+            throw new InvalidOperationException(
+                "Production requires ConnectionStrings:Redis (or REDIS_CONNECTION). "
+                + "An in-process distributed-cache fallback is not safe for multi-instance job/status recovery.");
+        }
+    }
+
+    private static void ValidateProductionKafkaConfiguration(IConfiguration configuration, bool useKafka)
+    {
+        if (!useKafka || !IsProduction(configuration))
+        {
+            return;
+        }
+
+        var bootstrapServers = configuration["Kafka:BootstrapServers"];
+        if (string.IsNullOrWhiteSpace(bootstrapServers)
+            || bootstrapServers.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Any(server => server.StartsWith("localhost:", StringComparison.OrdinalIgnoreCase)
+                    || server.StartsWith("127.0.0.1:", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException(
+                "Production Kafka requires an explicit non-loopback Kafka:BootstrapServers value.");
+        }
+    }
+
+    private static bool IsProduction(IConfiguration configuration) =>
+        string.Equals(
+            configuration["ASPNETCORE_ENVIRONMENT"] ?? configuration["DOTNET_ENVIRONMENT"],
+            Environments.Production,
+            StringComparison.OrdinalIgnoreCase);
 
     // ───────────────────────────── Application Services ──────────────────
 
@@ -279,6 +335,7 @@ public static class DependencyInjection
             options.Password.RequiredLength = 6;
             options.User.RequireUniqueEmail = true;
         })
+        .AddRoles<IdentityRole>()
         .AddEntityFrameworkStores<AppDbContext>()
         .AddDefaultTokenProviders();
 
@@ -287,11 +344,27 @@ public static class DependencyInjection
         services.AddScoped<IRefreshTokenRevocationService, RefreshTokenRevocationService>();
 
         // JWT
+        ValidateProductionJwtConfiguration(configuration, env);
         var jwtKeys = ResolveJwtSigningKeys(configuration, env);
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
             {
+                options.Events = new JwtBearerEvents
+                {
+                    OnMessageReceived = context =>
+                    {
+                        if (context.Request.Cookies.TryGetValue(
+                                WebSessionCookies.AccessToken,
+                                out var accessToken)
+                            && !string.IsNullOrWhiteSpace(accessToken))
+                        {
+                            context.Token = accessToken;
+                        }
+
+                        return Task.CompletedTask;
+                    }
+                };
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuerSigningKey = true,
@@ -306,7 +379,14 @@ public static class DependencyInjection
                 };
             });
 
-        services.AddAuthorization();
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy(
+                AccessCityAuthorizationPolicies.AdminOnly,
+                policy => policy.RequireAuthenticatedUser()
+                    .AddRequirements(new AdminOnlyRequirement()));
+        });
+        services.AddScoped<IAuthorizationHandler, AdminOnlyAuthorizationHandler>();
 
         services.Configure<AccessCityRateLimitingOptions>(
             configuration.GetSection(AccessCityRateLimitingOptions.SectionName));
@@ -349,28 +429,21 @@ public static class DependencyInjection
                     partitionKey: ResolveRateLimitPartitionKey(context),
                     factory: _ => BuildSlidingWindowOptions(rateLimitOptions.Global)));
 
-            AddPartitionedSlidingPolicy(options, AccessCityRateLimitPolicies.Auth, rateLimitOptions.Auth);
-            AddPartitionedSlidingPolicy(options, AccessCityRateLimitPolicies.RoutingHeavy, rateLimitOptions.RoutingHeavy);
-            AddPartitionedSlidingPolicy(options, AccessCityRateLimitPolicies.RoutingPoll, rateLimitOptions.RoutingPoll);
-            AddPartitionedSlidingPolicy(options, AccessCityRateLimitPolicies.HotRead, rateLimitOptions.HotRead);
-            AddPartitionedSlidingPolicy(options, AccessCityRateLimitPolicies.Tile, rateLimitOptions.Tile);
-            AddPartitionedSlidingPolicy(options, AccessCityRateLimitPolicies.Write, rateLimitOptions.Write);
-            AddPartitionedSlidingPolicy(options, AccessCityRateLimitPolicies.Upload, rateLimitOptions.Upload);
-            AddPartitionedSlidingPolicy(options, AccessCityRateLimitPolicies.AiAssist, rateLimitOptions.AiAssist);
+            // Controllers carry endpoint metadata for documentation and future hosting
+            // adapters. The configured class budgets are enforced by the single
+            // path-aware TrafficBackpressureMiddleware; keeping these named policies
+            // as no-ops avoids charging each request twice.
+            AddNoOpEndpointPolicy(options, AccessCityRateLimitPolicies.Auth);
+            AddNoOpEndpointPolicy(options, AccessCityRateLimitPolicies.RoutingHeavy);
+            AddNoOpEndpointPolicy(options, AccessCityRateLimitPolicies.RoutingPoll);
+            AddNoOpEndpointPolicy(options, AccessCityRateLimitPolicies.HotRead);
+            AddNoOpEndpointPolicy(options, AccessCityRateLimitPolicies.Tile);
+            AddNoOpEndpointPolicy(options, AccessCityRateLimitPolicies.Write);
+            AddNoOpEndpointPolicy(options, AccessCityRateLimitPolicies.Upload);
+            AddNoOpEndpointPolicy(options, AccessCityRateLimitPolicies.AiAssist);
         });
 
         return services;
-    }
-
-    private static void AddPartitionedSlidingPolicy(
-        RateLimiterOptions options,
-        string policyName,
-        RateLimitWindowOptions rule)
-    {
-        options.AddPolicy(policyName, context =>
-            RateLimitPartition.GetSlidingWindowLimiter(
-                partitionKey: ResolveRateLimitPartitionKey(context),
-                factory: _ => BuildSlidingWindowOptions(rule)));
     }
 
     private static SlidingWindowRateLimiterOptions BuildSlidingWindowOptions(RateLimitWindowOptions rule) =>
@@ -382,6 +455,12 @@ public static class DependencyInjection
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             QueueLimit = Math.Max(0, rule.QueueLimit)
         };
+
+    private static void AddNoOpEndpointPolicy(RateLimiterOptions options, string policyName)
+    {
+        options.AddPolicy(policyName, context =>
+            RateLimitPartition.GetNoLimiter(ResolveRateLimitPartitionKey(context)));
+    }
 
     private static string ResolveRateLimitPartitionKey(HttpContext context)
     {
@@ -428,6 +507,30 @@ public static class DependencyInjection
             .Select(key => new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)))
             .Cast<SecurityKey>()
             .ToList();
+    }
+
+    private static void ValidateProductionJwtConfiguration(IConfiguration configuration, IWebHostEnvironment env)
+    {
+        if (env.IsDevelopment())
+        {
+            return;
+        }
+
+        var configuredKeys = new[]
+            {
+                configuration["Jwt:Key"],
+                configuration["Jwt:PreviousKeys"]
+            }
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .SelectMany(value => value!.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+        var weakKey = configuredKeys.FirstOrDefault(key => Encoding.UTF8.GetByteCount(key) < 32);
+        if (weakKey is not null)
+        {
+            throw new InvalidOperationException(
+                "Production JWT signing keys must contain at least 32 UTF-8 bytes. "
+                + "Use a secret-managed, randomly generated key and rotate it through Jwt:PreviousKeys.");
+        }
     }
 
     // ───────────────────────────── Observability ─────────────────────────
@@ -479,6 +582,8 @@ public static class DependencyInjection
         IConfiguration configuration,
         IWebHostEnvironment env)
     {
+        ValidateProductionWebConfiguration(configuration, env);
+
         var requestProtection = configuration
             .GetSection(AccessCityRequestProtectionOptions.SectionName)
             .Get<AccessCityRequestProtectionOptions>() ?? new AccessCityRequestProtectionOptions();
@@ -528,14 +633,30 @@ public static class DependencyInjection
         services.Configure<ForwardedHeadersOptions>(options =>
         {
             options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-            options.KnownNetworks.Clear();
-            options.KnownProxies.Clear();
+
+            foreach (var value in configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? Array.Empty<string>())
+            {
+                if (IPAddress.TryParse(value, out var address))
+                {
+                    options.KnownProxies.Add(address);
+                }
+            }
+
+            foreach (var value in configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? Array.Empty<string>())
+            {
+                if (Microsoft.AspNetCore.HttpOverrides.IPNetwork.TryParse(value, out var network)
+                    && network is not null)
+                {
+                    options.KnownNetworks.Add(network);
+                }
+            }
         });
 
         services.AddControllers(options =>
         {
             options.Filters.Add<Filters.OverpassExceptionFilter>();
             options.Filters.Add<Filters.BadRequestExceptionFilter>();
+            options.Filters.Add<Filters.RouteJobPersistenceExceptionFilter>();
         })
         .AddJsonOptions(options =>
         {
@@ -557,21 +678,54 @@ public static class DependencyInjection
                 var allowedOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
                 if (env.IsDevelopment() && allowedOrigins.Length == 0)
                 {
-                    policy.AllowAnyOrigin()
+                    policy.WithOrigins(
+                            "http://localhost:19006",
+                            "http://localhost:19007",
+                            "http://localhost:8081",
+                            "http://127.0.0.1:19006",
+                            "http://127.0.0.1:19007",
+                            "http://127.0.0.1:8081")
                         .AllowAnyMethod()
-                        .AllowAnyHeader();
+                        .AllowAnyHeader()
+                        .AllowCredentials();
                     return;
                 }
 
                 policy.WithOrigins(allowedOrigins)
                     .AllowAnyMethod()
-                    .AllowAnyHeader();
+                    .AllowAnyHeader()
+                    .AllowCredentials();
             });
         });
 
         services.AddSignalR();
 
         return services;
+    }
+
+    private static void ValidateProductionWebConfiguration(IConfiguration configuration, IWebHostEnvironment env)
+    {
+        if (env.IsDevelopment())
+        {
+            return;
+        }
+
+        var allowedHosts = (configuration["AllowedHosts"] ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (allowedHosts.Length == 0 || allowedHosts.Any(host => host == "*"))
+        {
+            throw new InvalidOperationException(
+                "AllowedHosts must contain explicit production hostnames; wildcard hosts are not allowed outside Development.");
+        }
+
+        var allowedOrigins = configuration
+            .GetSection("Cors:AllowedOrigins")
+            .Get<string[]>() ?? Array.Empty<string>();
+        if (allowedOrigins.Length == 0 || allowedOrigins.Any(origin => string.Equals(origin, "*", StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                "Cors:AllowedOrigins must contain at least one explicit browser origin outside Development.");
+        }
     }
 
     private static RequestTimeoutPolicy BuildRequestTimeoutPolicy(int timeoutSeconds) =>

@@ -2,6 +2,9 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = Number(process.env.EXPO_WEB_PORT || 19007);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL || `http://localhost:${port}`;
+const installedMacChrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const executablePath = process.env.PLAYWRIGHT_EXECUTABLE_PATH
+  || (process.platform === 'darwin' ? installedMacChrome : undefined);
 
 export default defineConfig({
   testDir: './e2e',
@@ -14,6 +17,7 @@ export default defineConfig({
     baseURL,
     trace: 'on-first-retry',
     ...devices['Desktop Chrome'],
+    ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },
   webServer: process.env.PLAYWRIGHT_SKIP_WEBSERVER
     ? undefined

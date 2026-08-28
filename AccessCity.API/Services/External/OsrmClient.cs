@@ -54,13 +54,19 @@ namespace AccessCity.API.Services.External
     {
         private readonly HttpClient _httpClient;
         private readonly IExternalDependencyGuard _guard;
-        private const string BaseUrl = "http://router.project-osrm.org/route/v1/foot/";
+        private readonly string _baseUrl;
 
-        public OsrmClient(HttpClient httpClient, IExternalDependencyGuard guard)
+        public OsrmClient(
+            HttpClient httpClient,
+            IExternalDependencyGuard guard,
+            IConfiguration configuration)
         {
             _httpClient = httpClient;
             _guard = guard;
-            _httpClient.DefaultRequestHeaders.Add("User-Agent", "AccessCity-UniversityProject/1.0");
+            _baseUrl = (configuration["ExternalApis:Osrm:BaseUrl"]
+                        ?? "http://router.project-osrm.org/route/v1/foot/")
+                .TrimEnd('/') + "/";
+            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("AccessCity-UniversityProject/1.0");
         }
 
         public async Task<OsrmRouteResult?> GetRouteAsync(
@@ -77,7 +83,7 @@ namespace AccessCity.API.Services.External
             string coordString = string.Join(";",
                 coords.Select(c => $"{c.X:F6},{c.Y:F6}"));
 
-            string url = $"{BaseUrl}{coordString}?overview=full&geometries=geojson&steps=true";
+            string url = $"{_baseUrl}{coordString}?overview=full&geometries=geojson&steps=true";
 
             return await _guard.ExecuteAsync<OsrmRouteResult?>(
                 "Osrm",
@@ -100,7 +106,7 @@ namespace AccessCity.API.Services.External
             CancellationToken cancellationToken = default)
         {
             string coordString = $"{start.X:F6},{start.Y:F6};{end.X:F6},{end.Y:F6}";
-            string url = $"{BaseUrl}{coordString}?overview=full&geometries=geojson&steps=true&alternatives=3";
+            string url = $"{_baseUrl}{coordString}?overview=full&geometries=geojson&steps=true&alternatives=3";
 
             return await _guard.ExecuteAsync<List<OsrmRouteResult>?>(
                 "Osrm",

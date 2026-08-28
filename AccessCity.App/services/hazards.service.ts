@@ -1,6 +1,4 @@
 import { api } from './api';
-import { API_URL } from './api';
-import { TOKEN_KEY, getItemAsync } from './sessionStorage';
 import {
   type AppHazard,
   type BackendHazard,
@@ -137,7 +135,6 @@ export const hazardsService = {
   },
 
   async uploadHazardPhoto(id: string | number, photo: HazardPhotoUpload): Promise<HazardPhotoUploadResponse> {
-    const token = await getItemAsync(TOKEN_KEY);
     const formData = new FormData();
     const fileName = photo.name || `hazard-${Date.now()}.jpg`;
     const contentType = photo.type || 'image/jpeg';
@@ -153,23 +150,10 @@ export const hazardsService = {
       } as unknown as Blob);
     }
 
-    const headers = new Headers();
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
-    }
-
-    const response = await fetch(`${API_URL}/hazards/${encodeURIComponent(String(id))}/photo`, {
+    return api.request<HazardPhotoUploadResponse>(`/hazards/${encodeURIComponent(String(id))}/photo`, {
       method: 'POST',
-      headers,
       body: formData,
     });
-
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      throw new Error(text || `Photo upload failed: ${response.status}`);
-    }
-
-    return response.json();
   },
 
   async getHazardById(id: string | number): Promise<AppHazard | null> {

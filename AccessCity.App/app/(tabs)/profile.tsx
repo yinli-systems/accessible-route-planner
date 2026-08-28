@@ -486,8 +486,8 @@ export default function Profile() {
             <TouchableOpacity
               key={preference.label}
               activeOpacity={0.84}
-              disabled={!isEditingPreferences}
-              onPress={() => updatePreference(preference.id as keyof AccessibilityPreferences)}
+              accessibilityState={{ disabled: !isEditingPreferences }}
+              onPress={isEditingPreferences ? () => updatePreference(preference.id as keyof AccessibilityPreferences) : undefined}
               style={[
                 styles.preferenceRow,
                 index !== getPreferenceRows(preferences).length - 1 && styles.preferenceBorder,
@@ -573,8 +573,8 @@ export default function Profile() {
             <TouchableOpacity
               activeOpacity={0.86}
               style={[styles.panelButton, isSavingPanel && styles.panelButtonDisabled]}
-              disabled={isSavingPanel}
-              onPress={() => void handleSaveProfile()}
+              accessibilityState={{ disabled: isSavingPanel, busy: isSavingPanel }}
+              onPress={isSavingPanel ? undefined : () => void handleSaveProfile()}
             >
               <Text style={styles.panelButtonText}>{isSavingPanel ? 'Saving…' : 'Save profile'}</Text>
             </TouchableOpacity>
@@ -693,8 +693,8 @@ export default function Profile() {
             <TouchableOpacity
               activeOpacity={0.86}
               style={[styles.panelButton, isSavingPanel && styles.panelButtonDisabled]}
-              disabled={isSavingPanel}
-              onPress={() => void handleSaveNotifications()}
+              accessibilityState={{ disabled: isSavingPanel, busy: isSavingPanel }}
+              onPress={isSavingPanel ? undefined : () => void handleSaveNotifications()}
             >
               <Text style={styles.panelButtonText}>{isSavingPanel ? 'Saving…' : 'Save notifications'}</Text>
             </TouchableOpacity>
@@ -725,8 +725,8 @@ export default function Profile() {
             <TouchableOpacity
               activeOpacity={0.86}
               style={[styles.panelButton, isSavingPanel && styles.panelButtonDisabled]}
-              disabled={isSavingPanel}
-              onPress={() => void handleSubmitSupport()}
+              accessibilityState={{ disabled: isSavingPanel, busy: isSavingPanel }}
+              onPress={isSavingPanel ? undefined : () => void handleSubmitSupport()}
             >
               <Text style={styles.panelButtonText}>{isSavingPanel ? 'Sending…' : 'Send support request'}</Text>
             </TouchableOpacity>

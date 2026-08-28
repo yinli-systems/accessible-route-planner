@@ -14,9 +14,13 @@ namespace AccessCity.API.Services
     /// </summary>
     public interface ISpatialCacheService
     {
-        Task<IReadOnlyList<HazardReport>> GetHazardsInBoundsAsync(Envelope bounds);
+        Task<IReadOnlyList<HazardReport>> GetHazardsInBoundsAsync(
+            Envelope bounds,
+            CancellationToken cancellationToken = default);
         Task UpdateHazardCacheAsync(HazardReport hazard);
-        Task BulkUpdateHazardsAsync(IEnumerable<HazardReport> hazards);
+        Task BulkUpdateHazardsAsync(
+            IEnumerable<HazardReport> hazards,
+            CancellationToken cancellationToken = default);
     }
 
     public class SpatialCacheService : ISpatialCacheService
@@ -39,7 +43,9 @@ namespace AccessCity.API.Services
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
-        public async Task<IReadOnlyList<HazardReport>> GetHazardsInBoundsAsync(Envelope bounds)
+        public async Task<IReadOnlyList<HazardReport>> GetHazardsInBoundsAsync(
+            Envelope bounds,
+            CancellationToken cancellationToken = default)
         {
             _indexLock.EnterReadLock();
             try
@@ -78,11 +84,11 @@ namespace AccessCity.API.Services
                         ST_MakeEnvelope({bounds.MinX}, {bounds.MinY}, {bounds.MaxX}, {bounds.MaxY}, 4326))
                     """)
                 .AsNoTracking()
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             if (databaseResults.Count > 0)
             {
-                await BulkUpdateHazardsAsync(databaseResults);
+                await BulkUpdateHazardsAsync(databaseResults, cancellationToken);
             }
 
             return databaseResults;
@@ -105,7 +111,9 @@ namespace AccessCity.API.Services
             }
         }
 
-        public async Task BulkUpdateHazardsAsync(IEnumerable<HazardReport> hazards)
+        public async Task BulkUpdateHazardsAsync(
+            IEnumerable<HazardReport> hazards,
+            CancellationToken cancellationToken = default)
         {
             if (hazards == null) return;
 
@@ -113,7 +121,10 @@ namespace AccessCity.API.Services
             if (hazardList.Count == 0) return;
             foreach (var hazard in hazardList)
             {
-                await _hybridCache.SetAsync($"{CacheKeyPrefix}{hazard.Id}", hazard);
+                await _hybridCache.SetAsync(
+                    $"{CacheKeyPrefix}{hazard.Id}",
+                    hazard,
+                    cancellationToken: cancellationToken);
             }
             _indexLock.EnterWriteLock();
             try

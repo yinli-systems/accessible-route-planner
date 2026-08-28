@@ -1,9 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import type { BottomTabBarProps } from 'expo-router/build/react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 
 import { AppTheme } from '@/constants/theme';
+import { platformShadow } from '@/constants/platformShadow';
 
 const VISIBLE_TAB_ROUTES = new Set(['map', 'report/reportpage', 'hazard', 'profile']);
 type StickerIconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -120,11 +121,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 5,
     paddingVertical: 4,
-    shadowColor: AppTheme.color.shadow,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.1,
-    shadowRadius: 20,
-    elevation: 5,
+    ...platformShadow({
+      color: AppTheme.color.shadow,
+      offsetX: 0,
+      offsetY: 10,
+      opacity: 0.1,
+      blurRadius: 20,
+      elevation: 5,
+    }),
   },
   item: {
     flex: 1,
@@ -160,11 +164,14 @@ const styles = StyleSheet.create({
   },
   iconWrapActive: {
     backgroundColor: AppTheme.color.ink,
-    shadowColor: AppTheme.color.shadow,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-    elevation: 4,
+    ...platformShadow({
+      color: AppTheme.color.shadow,
+      offsetX: 0,
+      offsetY: 6,
+      opacity: 0.16,
+      blurRadius: 12,
+      elevation: 4,
+    }),
   },
   label: {
     color: AppTheme.color.textMuted,

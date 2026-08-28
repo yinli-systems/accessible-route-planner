@@ -18,6 +18,9 @@ metadata:
   labels:
     app: accesscity-vision
 spec:
+  strategy:
+    type: Recreate
+  progressDeadlineSeconds: 600
   replicas: 1
   selector:
     matchLabels:
@@ -27,6 +30,10 @@ spec:
       labels:
         app: accesscity-vision
     spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: vision
           image: ghcr.io/kevin-li-2025/codeconquerors-accessibility-vision:latest
@@ -71,6 +78,8 @@ spec:
           ports:
             - containerPort: 8095
               name: http
+          securityContext:
+            allowPrivilegeEscalation: false
           readinessProbe:
             httpGet:
               path: /health

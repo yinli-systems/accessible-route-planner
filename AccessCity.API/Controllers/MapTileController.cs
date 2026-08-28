@@ -1,4 +1,5 @@
 using AccessCity.API.Security;
+using AccessCity.API.Common;
 using AccessCity.API.Services;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Authorization;
@@ -16,6 +17,8 @@ namespace AccessCity.API.Controllers
     [RequestTimeout(AccessCityRequestTimeoutPolicies.ShortRead)]
     public class MapTileController : ControllerBase
     {
+        private const int MaxZoom = 22;
+
         private readonly IMapTileService _tileService;
         private readonly IBloomFilterService _bloomFilter;
 
@@ -28,6 +31,11 @@ namespace AccessCity.API.Controllers
         [HttpGet("{z}/{x}/{y}.pbf")]
         public async Task<IActionResult> GetTile(int z, int x, int y, CancellationToken cancellationToken)
         {
+            if (!IsValidTileCoordinate(z, x, y))
+            {
+                return BadRequest(new ApiError($"Invalid tile coordinate. z must be 0-{MaxZoom} and x/y must be within the zoom range."));
+            }
+
             string key = $"tile:{z}:{x}:{y}";
             if (!_bloomFilter.MightContain(key)) { }
 
@@ -55,6 +63,11 @@ namespace AccessCity.API.Controllers
             int y,
             CancellationToken cancellationToken)
         {
+            if (!IsValidTileCoordinate(z, x, y))
+            {
+                return BadRequest(new ApiError($"Invalid tile coordinate. z must be 0-{MaxZoom} and x/y must be within the zoom range."));
+            }
+
             var tile = await _tileService.GetVectorTileAsync(z, x, y, cancellationToken);
 
             return Ok(new MapTileProfile(
@@ -68,6 +81,17 @@ namespace AccessCity.API.Controllers
                 tile.TotalMilliseconds,
                 tile.CacheHit,
                 tile.GeneratedAt));
+        }
+
+        private static bool IsValidTileCoordinate(int z, int x, int y)
+        {
+            if (z < 0 || z > MaxZoom || x < 0 || y < 0)
+            {
+                return false;
+            }
+
+            var tilesPerAxis = 1L << z;
+            return x < tilesPerAxis && y < tilesPerAxis;
         }
     }
 }

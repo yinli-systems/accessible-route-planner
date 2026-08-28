@@ -75,10 +75,10 @@ namespace AccessCity.API.Services
 #pragma warning disable EXTEXP0018
             var cached = await _cache.GetOrCreateAsync(
                 key,
-                async _ =>
+                async cacheCancellationToken =>
                 {
                     cacheHit = false;
-                    return await GenerateVectorTileAsync(z, x, y).ConfigureAwait(false);
+                    return await GenerateVectorTileAsync(z, x, y, cacheCancellationToken).ConfigureAwait(false);
                 },
                 new HybridCacheEntryOptions { Expiration = TileTtl },
                 cancellationToken: cancellationToken);
@@ -98,12 +98,18 @@ namespace AccessCity.API.Services
                 cached.GeneratedAt);
         }
 
-        private async Task<CachedVectorTile> GenerateVectorTileAsync(int z, int x, int y)
+        private async Task<CachedVectorTile> GenerateVectorTileAsync(
+            int z,
+            int x,
+            int y,
+            CancellationToken cancellationToken)
         {
             var generate = Stopwatch.StartNew();
             var lookup = Stopwatch.StartNew();
             var envelope = TileToEnvelope(z, x, y);
-            var hazards = await _spatialCache.GetHazardsInBoundsAsync(envelope).ConfigureAwait(false);
+            var hazards = await _spatialCache
+                .GetHazardsInBoundsAsync(envelope, cancellationToken)
+                .ConfigureAwait(false);
             lookup.Stop();
 
             if (hazards.Count == 0)

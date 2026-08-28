@@ -1,0 +1,60 @@
+name: Staging real frontend/backend E2E
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-e2e
+  cancel-in-progress: false
+
+jobs:
+  real-gateway-e2e:
+    name: Real HTTPS gateway E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: staging
+    defaults:
+      run:
+        working-directory: AccessCity.App
+    env:
+      E2E_STAGING_WEB_URL: ${{ vars.STAGING_WEB_URL }}
+      E2E_STAGING_API_HEALTH_URL: ${{ vars.STAGING_API_HEALTH_URL }}
+      E2E_STAGING_EMAIL: ${{ secrets.STAGING_E2E_EMAIL }}
+      E2E_STAGING_PASSWORD: ${{ secrets.STAGING_E2E_PASSWORD }}
+      E2E_STAGING_REQUIRE_AUTH: "true"
+      npm_config_engine_strict: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Require a configured HTTPS staging URL
+        run: |
+          test -n "$E2E_STAGING_WEB_URL"
+          case "$E2E_STAGING_WEB_URL" in https://*) ;; *) echo "STAGING_WEB_URL must use HTTPS" >&2; exit 1 ;; esac
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: AccessCity.App/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run real staging E2E
+        run: npm run test:e2e:staging
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: staging-playwright-report
+          path: AccessCity.App/playwright-report/
+          if-no-files-found: ignore

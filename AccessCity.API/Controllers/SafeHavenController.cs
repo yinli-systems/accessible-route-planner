@@ -1,4 +1,5 @@
 using AccessCity.API.Security;
+using AccessCity.API.Common;
 using AccessCity.API.Models.DTOs;
 using AccessCity.API.Models.External;
 using AccessCity.API.Services.External;
@@ -33,19 +34,20 @@ public class SafeHavenController : ControllerBase
     [ProducesResponseType(typeof(SafeHavenNearbyResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<SafeHavenNearbyResponse>> GetNearby(
-        [FromQuery] double lat,
-        [FromQuery] double lng,
+        [FromQuery] double? lat,
+        [FromQuery] double? lng,
         [FromQuery] double radius = 500,
         CancellationToken cancellationToken = default)
     {
-        if (lat < -90 || lat > 90 || lng < -180 || lng > 180)
-            return BadRequest(new { error = "Invalid coordinates." });
+        if (!lat.HasValue || !lng.HasValue
+            || !double.IsFinite(lat.Value) || !double.IsFinite(lng.Value)
+            || lat is < -90 or > 90 || lng is < -180 or > 180)
+            return BadRequest(new ApiError("Invalid coordinates."));
 
         radius = Math.Clamp(radius, 50, 50_000);
 
         var configured = !string.IsNullOrWhiteSpace(_configuration["GooglePlaces:ApiKey"]);
-        var raw = await _places.GetNearbySafeHavensAsync(lat, lng, radius);
-        cancellationToken.ThrowIfCancellationRequested();
+        var raw = await _places.GetNearbySafeHavensAsync(lat.Value, lng.Value, radius, cancellationToken);
 
         var places = (raw ?? new List<Place>())
             .Select(p => new SafeHavenPlaceDto

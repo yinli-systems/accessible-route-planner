@@ -27,14 +27,5 @@ public sealed class RouteJobBackgroundService : BackgroundService
             _logger.LogInformation("Received route job {JobId}", @event.JobId);
             await _routeJobs.ProcessQueuedJobAsync(@event, stoppingToken);
         }, stoppingToken);
-
-        try
-        {
-            await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Normal host shutdown.
-        }
     }
 }

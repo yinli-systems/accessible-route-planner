@@ -21,6 +21,7 @@ public static class RoutingModule
         services.AddSingleton<IRouteJobService>(sp => sp.GetRequiredService<RouteJobService>());
         services.AddSingleton<IRouteJobDispatchQueue>(sp => sp.GetRequiredService<RouteJobService>());
         services.AddHostedService<AccessCity.API.Services.Background.RouteJobDispatchBackgroundService>();
+        services.AddHostedService<AccessCity.API.Services.Background.RouteJobRecoveryBackgroundService>();
 
         services.AddScoped<IRouteGraphRepository, RouteGraphRepository>();
         services.AddScoped<IRouteGraphProfileService, RouteGraphProfileService>();

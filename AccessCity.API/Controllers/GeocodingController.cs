@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using AccessCity.API.Common;
 using AccessCity.API.Security;
 using Asp.Versioning;
 using Microsoft.AspNetCore.Http.Timeouts;
@@ -44,7 +45,7 @@ namespace AccessCity.API.Controllers
         public async Task<IActionResult> Search([FromQuery] string query, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(query))
-                return BadRequest(new { error = "Query is required" });
+                return BadRequest(new ApiError("Query is required."));
 
             var normalizedQuery = query.Trim().ToLowerInvariant();
             var cacheKey = $"geocoding:search:{normalizedQuery}";
@@ -89,13 +90,10 @@ namespace AccessCity.API.Controllers
 
                             return StatusCode(
                                 StatusCodes.Status503ServiceUnavailable,
-                                new
-                                {
-                                    error = "Nominatim search failed",
-                                    upstreamStatus = (int)response.StatusCode,
-                                    upstream = "nominatim",
-                                    detail = body.Length > 400 ? body[..400] + "…" : body
-                                });
+                                new ApiError(
+                                    "Nominatim search failed.",
+                                    Detail: body.Length > 400 ? body[..400] + "…" : body,
+                                    UpstreamStatus: (int)response.StatusCode));
                         }
 
                         List<NominatimResult>? results;
@@ -108,7 +106,7 @@ namespace AccessCity.API.Controllers
                             _logger.LogWarning(jx, "Nominatim search JSON parse failed");
                             return StatusCode(
                                 StatusCodes.Status503ServiceUnavailable,
-                                new { error = "Nominatim returned unparsable JSON", reason = jx.Message });
+                                new ApiError("Nominatim returned unparsable JSON.", Detail: "The upstream response format was invalid."));
                         }
 
                         results ??= new List<NominatimResult>();
@@ -126,7 +124,7 @@ namespace AccessCity.API.Controllers
 
                         return StatusCode(
                             StatusCodes.Status503ServiceUnavailable,
-                            new { error = "Nominatim search timed out", upstream = "timeout" });
+                            new ApiError("Nominatim search timed out.", Detail: "Retry shortly."));
                     }
                     catch (Exception ex)
                     {
@@ -139,11 +137,13 @@ namespace AccessCity.API.Controllers
 
                         return StatusCode(
                             StatusCodes.Status503ServiceUnavailable,
-                            new { error = "Geocoding search failed", reason = ex.Message });
+                            new ApiError("Geocoding search failed.", Detail: "Retry shortly."));
                     }
                 }
 
-                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "Nominatim search exhausted retries" });
+                return StatusCode(
+                    StatusCodes.Status503ServiceUnavailable,
+                    new ApiError("Nominatim search exhausted retries.", Detail: "Retry shortly."));
             }
             finally
             {
@@ -156,12 +156,7 @@ namespace AccessCity.API.Controllers
         {
             if (lat < -90 || lat > 90 || lon < -180 || lon > 180)
             {
-                return BadRequest(new
-                {
-                    error = "Invalid WGS-84 coordinates (lat in [-90,90], lon in [-180,180]).",
-                    lat,
-                    lon
-                });
+                return BadRequest(new ApiError("Invalid WGS-84 coordinates (lat in [-90,90], lon in [-180,180])."));
             }
 
             var cacheKey = $"geocoding:reverse:{lat:F4}:{lon:F4}";
@@ -207,15 +202,10 @@ namespace AccessCity.API.Controllers
 
                             return StatusCode(
                                 StatusCodes.Status503ServiceUnavailable,
-                                new
-                                {
-                                    error = "Nominatim reverse geocoding failed",
-                                    upstreamStatus = (int)response.StatusCode,
-                                    lat,
-                                    lon,
-                                    upstream = "nominatim",
-                                    detail = body.Length > 400 ? body[..400] + "…" : body
-                                });
+                                new ApiError(
+                                    "Nominatim reverse geocoding failed.",
+                                    Detail: body.Length > 400 ? body[..400] + "…" : body,
+                                    UpstreamStatus: (int)response.StatusCode));
                         }
 
                         using var doc = JsonDocument.Parse(body);
@@ -226,14 +216,7 @@ namespace AccessCity.API.Controllers
                             _logger.LogWarning("Nominatim reverse logical error for ({Lat},{Lon}): {Msg}", lat, lon, msg);
                             return StatusCode(
                                 StatusCodes.Status503ServiceUnavailable,
-                                new
-                                {
-                                    error = "Nominatim could not reverse this location",
-                                    reason = msg,
-                                    lat,
-                                    lon,
-                                    upstream = "nominatim"
-                                });
+                                new ApiError("Nominatim could not reverse this location.", Detail: msg));
                         }
 
                         NominatimResult? result;
@@ -246,14 +229,14 @@ namespace AccessCity.API.Controllers
                             _logger.LogWarning(jx, "Nominatim reverse JSON parse failed for ({Lat},{Lon})", lat, lon);
                             return StatusCode(
                                 StatusCodes.Status503ServiceUnavailable,
-                                new { error = "Nominatim returned unparsable JSON", reason = jx.Message, lat, lon });
+                                new ApiError("Nominatim returned unparsable JSON.", Detail: "The upstream response format was invalid."));
                         }
 
                         if (result is null)
                         {
                             return StatusCode(
                                 StatusCodes.Status503ServiceUnavailable,
-                                new { error = "Empty reverse geocoding result", lat, lon });
+                                new ApiError("Empty reverse geocoding result.", Detail: "Retry shortly."));
                         }
 
                         _memoryCache.Set(cacheKey, result, GeocodeCacheTtl);
@@ -270,7 +253,7 @@ namespace AccessCity.API.Controllers
 
                         return StatusCode(
                             StatusCodes.Status503ServiceUnavailable,
-                            new { error = "Nominatim reverse timed out", lat, lon, upstream = "timeout" });
+                            new ApiError("Nominatim reverse timed out.", Detail: "Retry shortly."));
                     }
                     catch (Exception ex)
                     {
@@ -283,11 +266,13 @@ namespace AccessCity.API.Controllers
 
                         return StatusCode(
                             StatusCodes.Status503ServiceUnavailable,
-                            new { error = "Reverse geocoding failed", reason = ex.Message, lat, lon });
+                            new ApiError("Reverse geocoding failed.", Detail: "Retry shortly."));
                     }
                 }
 
-                return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "Nominatim reverse exhausted retries", lat, lon });
+                return StatusCode(
+                    StatusCodes.Status503ServiceUnavailable,
+                    new ApiError("Nominatim reverse exhausted retries.", Detail: "Retry shortly."));
             }
             finally
             {

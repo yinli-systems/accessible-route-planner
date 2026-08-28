@@ -111,7 +111,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   detailOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(15,23,42,0.32)',
   },
   hazardDetailCard: {

@@ -100,6 +100,7 @@ export default function MapScreen() {
   const skipNextSuggestionFetchRef = useRef(false);
   const routeCoordinatesRef = useRef<Coordinate[]>([]);
   const isReroutingRef = useRef(false);
+  const destinationRef = useRef<Coordinate | null>(null);
   const { openReportModal } = useGlobalSearchParams<{ openReportModal?: string }>();
 
   const [currentLocation, setCurrentLocation] = useState<Coordinate | null>(null);
@@ -149,6 +150,10 @@ export default function MapScreen() {
   useEffect(() => {
     routeCoordinatesRef.current = routeCoordinates;
   }, [routeCoordinates]);
+
+  useEffect(() => {
+    destinationRef.current = destination;
+  }, [destination]);
 
   useEffect(() => {
     if (!openReportModal) return;
@@ -498,6 +503,32 @@ export default function MapScreen() {
     setSearchSuggestions([]);
   }
 
+  async function maybeReroute(current: Coordinate) {
+    if (!navigationModeRef.current) return;
+    if (!destinationRef.current) return;
+    if (isReroutingRef.current) return;
+
+    const coords = routeCoordinatesRef.current;
+    if (coords.length < 2) return;
+
+    const minDistance = getMinDistanceToRoute(current, coords);
+
+    if (minDistance < 20) return;
+
+    try {
+      isReroutingRef.current = true;
+      console.log('Rerouting... current distance from route:', minDistance);
+
+      const success = await fetchRouteFromBackend(current);
+
+      if (!success) {
+        console.warn('Reroute failed');
+      }
+    } finally {
+      isReroutingRef.current = false;
+    }
+  }
+
   useEffect(() => {
     let isMounted = true;
 
@@ -603,10 +634,13 @@ export default function MapScreen() {
     }
 
     startLocationTracking();
-    loadHazards();
+    const loadHazardsTask = setTimeout(() => {
+      void loadHazards();
+    }, 0);
 
     return () => {
       isMounted = false;
+      clearTimeout(loadHazardsTask);
       locationSubscriptionRef.current?.remove();
       locationSubscriptionRef.current = null;
     };
@@ -701,14 +735,14 @@ export default function MapScreen() {
     const trimmedText = destinationText.trim();
 
     if (!trimmedText) {
-      setSearchSuggestions([]);
-      return;
+      const clearTask = setTimeout(() => setSearchSuggestions([]), 0);
+      return () => clearTimeout(clearTask);
     }
 
     if (skipNextSuggestionFetchRef.current) {
       skipNextSuggestionFetchRef.current = false;
-      setSearchSuggestions([]);
-      return;
+      const clearTask = setTimeout(() => setSearchSuggestions([]), 0);
+      return () => clearTimeout(clearTask);
     }
 
     const timeoutId = setTimeout(async () => {
@@ -910,32 +944,6 @@ export default function MapScreen() {
       },
       500
     );
-  }
-
-  async function maybeReroute(current: Coordinate) {
-    if (!navigationModeRef.current) return;
-    if (!destination) return;
-    if (isReroutingRef.current) return;
-
-    const coords = routeCoordinatesRef.current;
-    if (coords.length < 2) return;
-
-    const minDistance = getMinDistanceToRoute(current, coords);
-
-    if (minDistance < 20) return;
-
-    try {
-      isReroutingRef.current = true;
-      console.log('Rerouting... current distance from route:', minDistance);
-
-      const success = await fetchRouteFromBackend(current);
-
-      if (!success) {
-        console.warn('Reroute failed');
-      }
-    } finally {
-      isReroutingRef.current = false;
-    }
   }
 
   async function handleStartNavigation() {

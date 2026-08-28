@@ -284,11 +284,8 @@ describe('frontend-backend service contracts', () => {
       contentType: 'image/jpeg',
     };
     global.fetch = jest.fn()
-      .mockResolvedValueOnce({ blob: jest.fn().mockResolvedValue(blob) })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: jest.fn().mockResolvedValue(uploadResponse),
-      }) as never;
+      .mockResolvedValueOnce({ blob: jest.fn().mockResolvedValue(blob) }) as never;
+    jest.mocked(api.request).mockResolvedValueOnce(uploadResponse);
 
     const result = await hazardsService.uploadHazardPhoto('hazard/1', {
       uri: 'file:///tmp/photo.jpg',
@@ -298,18 +295,10 @@ describe('frontend-backend service contracts', () => {
 
     expect(result).toEqual(uploadResponse);
     expect(global.fetch).toHaveBeenNthCalledWith(1, 'file:///tmp/photo.jpg');
-    expect(global.fetch).toHaveBeenNthCalledWith(
-      2,
-      'http://api.test/api/v1/hazards/hazard%2F1/photo',
-      expect.objectContaining({
-        method: 'POST',
-        body: expect.any(FormData),
-      })
-    );
-
-    const uploadOptions = jest.mocked(global.fetch).mock.calls[1][1] as RequestInit;
-    expect(uploadOptions.headers).toBeInstanceOf(Headers);
-    expect((uploadOptions.headers as Headers).get('Authorization')).toBe('Bearer access-token');
+    expect(api.request).toHaveBeenCalledWith('/hazards/hazard%2F1/photo', {
+      method: 'POST',
+      body: expect.any(FormData),
+    });
     global.fetch = originalFetch;
   });
 

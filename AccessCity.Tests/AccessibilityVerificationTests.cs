@@ -21,7 +21,7 @@ public sealed class AccessibilityVerificationTests : IClassFixture<AccessCityApi
     [Fact]
     public async Task Submit_And_Apply_Verification_Updates_Profile_With_Audit_Record()
     {
-        var client = await _factory.CreateAuthenticatedClientAsync();
+        var client = await _factory.CreateAdminAuthenticatedClientAsync();
         await _factory.ImportOsmAsync(client);
         var assetId = await FindAssetIdAsync("node:1004");
 
@@ -227,7 +227,7 @@ public sealed class AccessibilityVerificationTests : IClassFixture<AccessCityApi
     [Fact]
     public async Task Reject_Verification_Leaves_Profile_Unchanged()
     {
-        var client = await _factory.CreateAuthenticatedClientAsync();
+        var client = await _factory.CreateAdminAuthenticatedClientAsync();
         await _factory.ImportOsmAsync(client);
         var assetId = await FindAssetIdAsync("node:1005");
         var before = await GetProfileAsync(assetId);

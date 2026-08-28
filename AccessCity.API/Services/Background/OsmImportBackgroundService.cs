@@ -57,11 +57,6 @@ public class OsmImportBackgroundService : BackgroundService
                 throw;
             }
         }, stoppingToken);
-
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            await Task.Delay(1000, stoppingToken);
-        }
     }
 
     private static async Task MarkJobRunningAsync(

@@ -146,13 +146,12 @@ public sealed class DashboardQueryService : IDashboardQueryService
 
     public async Task<object> GetHeatMapAsync(CancellationToken cancellationToken)
     {
-        _ = cancellationToken;
         if (_memoryCache.TryGetValue("dashboard:heat-map:v1", out object? cached) && cached is not null)
         {
             return cached;
         }
 
-        var hazards = await _realHazardData.GetActiveHazardsAsync();
+        var hazards = await _realHazardData.GetActiveHazardsAsync(cancellationToken: cancellationToken);
         var features = new List<object>();
 
         foreach (var hazard in hazards)
@@ -190,7 +189,6 @@ public sealed class DashboardQueryService : IDashboardQueryService
         int limit,
         CancellationToken cancellationToken)
     {
-        _ = cancellationToken;
         var clampedLimit = Math.Clamp(limit, 1, 100);
         var cacheKey = $"dashboard:infrastructure-feed:v1:{clampedLimit}";
         if (_memoryCache.TryGetValue(cacheKey, out IReadOnlyList<InfrastructureFeedItem>? cached) && cached is not null)
@@ -198,7 +196,7 @@ public sealed class DashboardQueryService : IDashboardQueryService
             return cached;
         }
 
-        var hazards = await _realHazardData.GetActiveHazardsAsync();
+        var hazards = await _realHazardData.GetActiveHazardsAsync(cancellationToken: cancellationToken);
 
         var feed = hazards
             .OrderByDescending(h => h.ReportedAt)

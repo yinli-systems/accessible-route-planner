@@ -9,7 +9,7 @@ public static class ExternalApisModule
     {
         services.AddSingleton<IExternalDependencyGuard, ExternalDependencyGuard>();
 
-        var osrmTimeout = TimeSpan.FromSeconds(configuration.GetValue("ExternalApis:Osrm:TimeoutSeconds", 3));
+        var osrmTimeout = TimeSpan.FromSeconds(Math.Max(1, configuration.GetValue("ExternalApis:Osrm:TimeoutSeconds", 3)));
         var overpassTimeout = TimeSpan.FromSeconds(configuration.GetValue("ExternalApis:Overpass:TimeoutSeconds", 5));
         var policeTimeout = TimeSpan.FromSeconds(configuration.GetValue("ExternalApis:UkPolice:TimeoutSeconds", 2));
         var placesTimeout = TimeSpan.FromSeconds(configuration.GetValue("ExternalApis:GooglePlaces:TimeoutSeconds", 6));

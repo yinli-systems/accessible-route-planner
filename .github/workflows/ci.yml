@@ -21,9 +21,35 @@ env:
   DOTNET_NOLOGO: "1"
   NUGET_XMLDOC_MODE: skip
   NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+  npm_config_engine_strict: "true"
   EXPO_NO_TELEMETRY: "1"
 
 jobs:
+  workflow-lint:
+    name: GitHub Actions lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install pinned actionlint
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="1.7.12"
+          archive="/tmp/actionlint-${version}.tar.gz"
+          curl --proto '=https' --tlsv1.2 --fail --location --retry 3 \
+            "https://github.com/rhysd/actionlint/releases/download/v${version}/actionlint_${version}_linux_amd64.tar.gz" \
+            --output "$archive"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum --check
+          mkdir -p /tmp/actionlint
+          tar -xzf "$archive" -C /tmp/actionlint
+          chmod +x /tmp/actionlint/actionlint
+
+      - name: Lint workflows
+        run: /tmp/actionlint/actionlint
+
   backend:
     name: Backend build, lint, test
     runs-on: ubuntu-latest
@@ -119,12 +145,18 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: AccessCity.App/package-lock.json
 
       - name: Install
         run: npm ci
+
+      - name: Verify Expo dependency alignment
+        run: npx expo install --check
+
+      - name: Expo Doctor
+        run: npx expo-doctor
 
       - name: Lint
         run: npm run lint
@@ -163,7 +195,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: AccessCity.App/package-lock.json
 
@@ -204,6 +236,9 @@ jobs:
       - name: Validate AI Compose config
         run: docker compose --profile ai config --quiet
 
+      - name: Validate web Compose config
+        run: docker compose --profile web config --quiet
+
       - name: Render Kubernetes manifests
         run: |
           mkdir -p artifacts
@@ -226,9 +261,9 @@ jobs:
           path: artifacts/*.yaml
 
   container-security:
-    name: API image vulnerability scan
+    name: Container vulnerability scan
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -236,12 +271,39 @@ jobs:
       - name: Build API image from fresh base layers
         run: docker build --pull -t accesscity-api:ci ./AccessCity.API
 
+      - name: Build accessibility vision image from fresh base layers
+        run: docker build --pull -t accesscity-vision:ci ./tools/accessibility_vision
+
+      - name: Build frontend web image from fresh base layers
+        run: >
+          docker build --pull
+          --build-arg EXPO_PUBLIC_API_URL=https://api.example.com
+          -t accesscity-web:ci ./AccessCity.App
+
       - name: Grype vulnerability gate
         run: >
           docker run --rm
           -v /var/run/docker.sock:/var/run/docker.sock
           ghcr.io/anchore/grype:v0.112.0
           accesscity-api:ci
+          --only-fixed
+          --fail-on high
+
+      - name: Grype accessibility vision vulnerability gate
+        run: >
+          docker run --rm
+          -v /var/run/docker.sock:/var/run/docker.sock
+          ghcr.io/anchore/grype:v0.112.0
+          accesscity-vision:ci
+          --only-fixed
+          --fail-on high
+
+      - name: Grype frontend web vulnerability gate
+        run: >
+          docker run --rm
+          -v /var/run/docker.sock:/var/run/docker.sock
+          ghcr.io/anchore/grype:v0.112.0
+          accesscity-web:ci
           --only-fixed
           --fail-on high
 

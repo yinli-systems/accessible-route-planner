@@ -1,5 +1,24 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 
+const transparentTile = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQYV2NgAAIAAAUAAarVyFEAAAAASUVORK5CYII=',
+  'base64',
+);
+const emptyVectorTile = Buffer.alloc(0);
+
+test.beforeEach(async ({ page }) => {
+  await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'image/png',
+    body: transparentTile,
+  }));
+  await page.route('**/api/v1/tiles/**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/x-protobuf',
+    body: emptyVectorTile,
+  }));
+});
+
 const backendHazard = {
   id: 'hazard-1',
   type: 'blocked_pavement',
@@ -57,6 +76,42 @@ async function installCoreApiMocks(page: Page) {
             instruction: 'Use the step-free crossing, then continue on Bristol Road.',
           },
         ],
+      }),
+    });
+  });
+
+  await page.route('**/api/v1/routing/safe-path/options', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        recommended: {
+          distance: 1200,
+          estimatedTime: 18,
+          safetyScore: 0.92,
+          warnings: [],
+          path: {
+            type: 'LineString',
+            coordinates: [
+              [-1.89, 52.48],
+              [-1.885, 52.482],
+              [-1.88, 52.485],
+            ],
+          },
+          steps: [{ instruction: 'Use the step-free crossing, then continue on Bristol Road.' }],
+        },
+        variants: [],
+      }),
+    });
+  });
+
+  await page.route('**/api/v1/ai-assist/route-explanation', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        explanation: 'The route avoids reported access barriers and prioritizes step-free crossings.',
+        reasons: [],
       }),
     });
   });

@@ -51,7 +51,7 @@ function formatReverseGeocode(result: GeocodingResult | null) {
 }
 
 export default function ReportPage() {
-  const [isMounted, setIsMounted] = useState(false);
+  const [isMounted] = useState(true);
   const [reportModalVisible, setReportModalVisible] = useState(true);
   const aiDraftRequestRef = useRef(0);
 
@@ -77,8 +77,6 @@ export default function ReportPage() {
   const [isResolvingLocation, setIsResolvingLocation] = useState(false);
 
   useEffect(() => {
-    setIsMounted(true);
-    setReportModalVisible(true);
     getCurrentLocation();
   }, []);
 
@@ -134,9 +132,8 @@ export default function ReportPage() {
     }
 
     const requestId = ++aiDraftRequestRef.current;
-    setIsLoadingAiDraft(true);
-
     const timer = setTimeout(() => {
+      setIsLoadingAiDraft(true);
       aiAssistService.previewHazardReportDraft({
         latitude: currentLocation.latitude,
         longitude: currentLocation.longitude,

@@ -125,13 +125,15 @@ public class RealHazardDataService : IRealHazardDataService
                     maxLatVal,
                     maxLngVal,
                     status,
-                    cancellationToken),
+                    CancellationToken.None),
                 LazyThreadSafetyMode.ExecutionAndPublication));
 
         var loadTask = lazyLoad.Value;
         try
         {
-            return await loadTask.ConfigureAwait(false);
+            // The shared fill must not inherit the first caller's request token:
+            // one canceled request should not poison every waiter for this cache key.
+            return await loadTask.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {

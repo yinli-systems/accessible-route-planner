@@ -240,7 +240,11 @@ namespace AccessCity.API.Services.External
     /// </summary>
     public interface ISafeHavenPlacesClient
     {
-        Task<List<Place>?> GetNearbySafeHavensAsync(double latitude, double longitude, double radiusMetres);
+        Task<List<Place>?> GetNearbySafeHavensAsync(
+            double latitude,
+            double longitude,
+            double radiusMetres,
+            CancellationToken cancellationToken = default);
     }
 
     public class GooglePlacesClient : ISafeHavenPlacesClient
@@ -257,7 +261,11 @@ namespace AccessCity.API.Services.External
             _httpClient.DefaultRequestHeaders.Add("X-Goog-FieldMask", "places.id,places.displayName,places.types,places.location,places.regularOpeningHours");
         }
 
-        public async Task<List<Place>?> GetNearbySafeHavensAsync(double latitude, double longitude, double radiusMetres)
+        public async Task<List<Place>?> GetNearbySafeHavensAsync(
+            double latitude,
+            double longitude,
+            double radiusMetres,
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrEmpty(_apiKey)) return new List<Place>();
 
@@ -275,11 +283,14 @@ namespace AccessCity.API.Services.External
                 }
             };
 
-            var response = await _httpClient.PostAsJsonAsync("https://places.googleapis.com/v1/places:searchNearby", requestBody);
+            var response = await _httpClient.PostAsJsonAsync(
+                "https://places.googleapis.com/v1/places:searchNearby",
+                requestBody,
+                cancellationToken);
 
             if (!response.IsSuccessStatusCode) return new List<Place>();
 
-            var result = await response.Content.ReadFromJsonAsync<PlacesSearchResponse>();
+            var result = await response.Content.ReadFromJsonAsync<PlacesSearchResponse>(cancellationToken);
             return result?.Places;
         }
     }

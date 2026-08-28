@@ -36,15 +36,21 @@ concurrency:
 env:
   REGISTRY: ghcr.io
   IMAGE_SLUG: codeconquerors-api
+  VISION_IMAGE_SLUG: codeconquerors-accessibility-vision
+  WEB_IMAGE_SLUG: codeconquerors-web
 
 jobs:
   publish-api-image:
-    name: Publish API image
+    name: Publish production images
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     outputs:
       image: ${{ steps.image.outputs.name }}
       digest: ${{ steps.build.outputs.digest }}
+      vision_image: ${{ steps.vision_image.outputs.name }}
+      vision_digest: ${{ steps.vision_build.outputs.digest }}
+      web_image: ${{ steps.web_image.outputs.name }}
+      web_digest: ${{ steps.web_build.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -56,8 +62,34 @@ jobs:
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           echo "name=${REGISTRY}/${owner}/${IMAGE_SLUG}" >> "$GITHUB_OUTPUT"
 
+      - name: Resolve vision image name
+        id: vision_image
+        shell: bash
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "name=${REGISTRY}/${owner}/${VISION_IMAGE_SLUG}" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve web image name
+        id: web_image
+        shell: bash
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "name=${REGISTRY}/${owner}/${WEB_IMAGE_SLUG}" >> "$GITHUB_OUTPUT"
+
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v4
+
+      - name: Require production frontend API origin
+        env:
+          PRODUCTION_API_URL: ${{ vars.PRODUCTION_API_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$PRODUCTION_API_URL"
+          case "$PRODUCTION_API_URL" in
+            https://*) ;;
+            *) echo "PRODUCTION_API_URL must be an explicit HTTPS origin" >&2; exit 1 ;;
+          esac
 
       - name: Login to GHCR
         uses: docker/login-action@v4
@@ -89,15 +121,81 @@ jobs:
           provenance: true
           sbom: true
 
+      - name: Docker metadata for vision image
+        id: vision_metadata
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.vision_image.outputs.name }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
+
+      - name: Build and push accessibility vision image
+        id: vision_build
+        uses: docker/build-push-action@v7
+        with:
+          context: ./tools/accessibility_vision
+          file: ./tools/accessibility_vision/Dockerfile
+          pull: true
+          push: true
+          tags: ${{ steps.vision_metadata.outputs.tags }}
+          labels: ${{ steps.vision_metadata.outputs.labels }}
+          provenance: true
+          sbom: true
+
+      - name: Docker metadata for web image
+        id: web_metadata
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ steps.web_image.outputs.name }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=sha,prefix=sha-
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' }}
+
+      - name: Build and push frontend web image
+        id: web_build
+        uses: docker/build-push-action@v7
+        with:
+          context: ./AccessCity.App
+          file: ./AccessCity.App/Dockerfile
+          build-args: |
+            EXPO_PUBLIC_API_URL=${{ vars.PRODUCTION_API_URL }}
+          pull: true
+          push: true
+          tags: ${{ steps.web_metadata.outputs.tags }}
+          labels: ${{ steps.web_metadata.outputs.labels }}
+          provenance: true
+          sbom: true
+
       - name: Scan pushed image
         env:
           IMAGE_REF: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
+          VISION_IMAGE_REF: ${{ steps.vision_image.outputs.name }}@${{ steps.vision_build.outputs.digest }}
+          WEB_IMAGE_REF: ${{ steps.web_image.outputs.name }}@${{ steps.web_build.outputs.digest }}
         run: |
           docker pull "${IMAGE_REF}"
+          docker pull "${VISION_IMAGE_REF}"
+          docker pull "${WEB_IMAGE_REF}"
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
             ghcr.io/anchore/grype:v0.112.0 \
             "docker:${IMAGE_REF}" \
+            --only-fixed \
+            --fail-on high
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            ghcr.io/anchore/grype:v0.112.0 \
+            "docker:${VISION_IMAGE_REF}" \
+            --only-fixed \
+            --fail-on high
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            ghcr.io/anchore/grype:v0.112.0 \
+            "docker:${WEB_IMAGE_REF}" \
             --only-fixed \
             --fail-on high
 
@@ -115,12 +213,18 @@ jobs:
         run: |
           set -euo pipefail
           image_ref="${{ needs.publish-api-image.outputs.image }}@${{ needs.publish-api-image.outputs.digest }}"
+          vision_image_ref="${{ needs.publish-api-image.outputs.vision_image }}@${{ needs.publish-api-image.outputs.vision_digest }}"
+          web_image_ref="${{ needs.publish-api-image.outputs.web_image }}@${{ needs.publish-api-image.outputs.web_digest }}"
           render_dir="$(mktemp -d)"
           cp -R deploy/kubernetes "$render_dir/kubernetes"
-          find "$render_dir/kubernetes" -type f -name '*.yaml' -exec sed -i "s#ghcr.io/kevin-li-2025/codeconquerors-api:latest#${image_ref}#g" {} +
+          find "$render_dir/kubernetes" -type f -name '*.yaml' -exec sed -i \
+            -e "s#ghcr.io/kevin-li-2025/codeconquerors-api:latest#${image_ref}#g" \
+            -e "s#ghcr.io/kevin-li-2025/codeconquerors-accessibility-vision:latest#${vision_image_ref}#g" \
+            -e "s#ghcr.io/kevin-li-2025/codeconquerors-web:latest#${web_image_ref}#g" {} +
           mkdir -p artifacts
           kubectl kustomize "$render_dir/kubernetes" > artifacts/accesscity-kubernetes.yaml
           test -s artifacts/accesscity-kubernetes.yaml
+          ! grep -q ':latest' artifacts/accesscity-kubernetes.yaml
 
       - name: Upload rendered manifests
         uses: actions/upload-artifact@v7
@@ -161,9 +265,20 @@ jobs:
         run: |
           set -euo pipefail
           image_ref="${{ needs.publish-api-image.outputs.image }}@${{ needs.publish-api-image.outputs.digest }}"
+          vision_image_ref="${{ needs.publish-api-image.outputs.vision_image }}@${{ needs.publish-api-image.outputs.vision_digest }}"
+          web_image_ref="${{ needs.publish-api-image.outputs.web_image }}@${{ needs.publish-api-image.outputs.web_digest }}"
+          migration_name="accesscity-db-migrate-${GITHUB_SHA:0:12}"
           render_dir="$(mktemp -d)"
           cp -R deploy/kubernetes "$render_dir/kubernetes"
-          find "$render_dir/kubernetes" -type f -name '*.yaml' -exec sed -i "s#ghcr.io/kevin-li-2025/codeconquerors-api:latest#${image_ref}#g" {} +
+          find "$render_dir/kubernetes" -type f -name '*.yaml' -exec sed -i \
+            -e "s#ghcr.io/kevin-li-2025/codeconquerors-api:latest#${image_ref}#g" \
+            -e "s#ghcr.io/kevin-li-2025/codeconquerors-accessibility-vision:latest#${vision_image_ref}#g" \
+            -e "s#ghcr.io/kevin-li-2025/codeconquerors-web:latest#${web_image_ref}#g" {} +
+          sed -i "s#name: accesscity-db-migrate$#name: ${migration_name}#" "$render_dir/kubernetes/migration-job.yaml"
+          ! grep -R -q ':latest' "$render_dir/kubernetes"
           kubectl apply -k "$render_dir/kubernetes"
+          kubectl -n accesscity wait --for=condition=complete "job/${migration_name}" --timeout=600s
           kubectl -n accesscity rollout status deployment/accesscity-api --timeout=300s
+          kubectl -n accesscity rollout status deployment/accesscity-web --timeout=300s
           kubectl -n accesscity rollout status deployment/accesscity-worker --timeout=300s
+          kubectl -n accesscity rollout status deployment/accesscity-vision --timeout=600s

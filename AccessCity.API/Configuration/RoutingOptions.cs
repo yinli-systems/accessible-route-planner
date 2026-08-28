@@ -9,6 +9,8 @@ public sealed class RoutingOptions
     public int ComputationQueueTimeoutSeconds { get; set; } = 2;
     public int JobComputationQueueTimeoutSeconds { get; set; } = 30;
     public int RouteJobDispatchConcurrency { get; set; } = 2;
+    public int RouteJobRecoveryInitialDelaySeconds { get; set; } = 2;
+    public int RouteJobRecoveryIntervalSeconds { get; set; } = 30;
     public int HazardQueryPaddingMetres { get; set; } = 250;
     public int MaxHazardsPerRequest { get; set; } = 500;
     public int MaxRiskQueryRadiusMetres { get; set; } = 2_500;

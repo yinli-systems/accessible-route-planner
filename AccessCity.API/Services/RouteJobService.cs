@@ -37,6 +37,9 @@ public interface IRouteJobService
 
     /// <summary>Polls the status of a previously submitted job.</summary>
     Task<RouteJobResult?> GetResultAsync(string jobId, CancellationToken cancellationToken = default);
+
+    /// <summary>Re-publishes durable pending jobs after an API or worker restart.</summary>
+    Task RecoverPendingJobsAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>Result envelope for an async route job.</summary>
@@ -44,6 +47,8 @@ public sealed class RouteJobResult
 {
     public required string JobId { get; init; }
     public RouteJobKind Kind { get; set; }
+    [JsonIgnore]
+    public RouteRequest? Request { get; set; }
     public RouteJobStatus Status { get; set; }
     public RouteResponse? Route { get; set; }
     public SafePathOptionsResponse? Options { get; set; }
@@ -74,6 +79,7 @@ public sealed class RouteJobService : IRouteJobService, IRouteJobDispatchQueue
 {
     private readonly ConcurrentDictionary<string, RouteJobResult> _jobs = new();
     private readonly ConcurrentDictionary<string, Lazy<Task<string>>> _inflightSubmissions = new();
+    private readonly ConcurrentDictionary<string, Lazy<Task>> _inflightComputations = new();
     private readonly ConcurrentDictionary<string, string> _completedJobsByDedupeKey = new();
     private readonly Channel<RouteJobDispatchWorkItem> _dispatchQueue;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -88,7 +94,14 @@ public sealed class RouteJobService : IRouteJobService, IRouteJobDispatchQueue
     private readonly bool _dispatchJobsToWorker;
     private static readonly TimeSpan JobTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan JobDedupeTtl = TimeSpan.FromSeconds(30);
+    private const string PendingJobsKey = "route_jobs:pending";
     private static readonly JsonSerializerOptions JobJsonOptions = CreateJobJsonOptions();
+
+    private sealed class PersistedRouteJob
+    {
+        public RouteJobResult Result { get; set; } = null!;
+        public RouteRequest? Request { get; set; }
+    }
 
     public RouteJobService(
         IServiceScopeFactory scopeFactory,
@@ -224,12 +237,40 @@ public sealed class RouteJobService : IRouteJobService, IRouteJobDispatchQueue
         {
             JobId = jobId,
             Kind = kind,
+            Request = request,
             Status = RouteJobStatus.Pending,
             SubmittedAt = DateTime.UtcNow
         };
 
         _jobs[jobId] = result;
-        await PersistAsync(result, cancellationToken);
+        try
+        {
+            // Once the API has accepted a job, its request envelope must outlive
+            // the HTTP request. A client disconnect must not create an in-memory
+            // job that disappears on the next replica restart.
+            await PersistAsync(result, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            _jobs.TryRemove(jobId, out _);
+            if (dedupeAlreadyReserved && _redis is { IsConnected: true })
+            {
+                try
+                {
+                    await _redis.GetDatabase().KeyDeleteAsync(dedupeKey);
+                }
+                catch (Exception cleanupException)
+                {
+                    _logger.LogDebug(
+                        cleanupException,
+                        "Could not release route job dedupe reservation {DedupeKey} after persistence failure.",
+                        dedupeKey);
+                }
+            }
+
+            throw new RouteJobPersistenceException(exception);
+        }
+
         if (!_dispatchQueue.Writer.TryWrite(new RouteJobDispatchWorkItem(
                 jobId,
                 kind,
@@ -306,11 +347,28 @@ public sealed class RouteJobService : IRouteJobService, IRouteJobDispatchQueue
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Route job {JobId} could not be queued", workItem.JobId);
-            workItem.Result.Status = RouteJobStatus.Failed;
-            workItem.Result.Error = "Route job could not be queued.";
-            workItem.Result.CompletedAt = DateTime.UtcNow;
-            await PersistAsync(workItem.Result, CancellationToken.None);
+            // A publish/dispatch failure is transient from the job's point of
+            // view. Marking it Failed makes recovery skip it and turns a broker
+            // outage into permanent data loss. Keep the durable envelope Pending
+            // so the recovery service can re-publish it after dependencies heal.
+            _logger.LogWarning(
+                ex,
+                "Route job {JobId} could not be dispatched; leaving it Pending for recovery.",
+                workItem.JobId);
+            workItem.Result.Status = RouteJobStatus.Pending;
+            workItem.Result.Error = null;
+            workItem.Result.CompletedAt = null;
+            try
+            {
+                await PersistAsync(workItem.Result, CancellationToken.None);
+            }
+            catch (Exception persistException)
+            {
+                _logger.LogError(
+                    persistException,
+                    "Route job {JobId} could not be re-persisted after dispatch failure.",
+                    workItem.JobId);
+            }
         }
     }
 
@@ -413,13 +471,84 @@ public sealed class RouteJobService : IRouteJobService, IRouteJobDispatchQueue
             return;
         }
 
-        await ComputeAsync(
+        var computation = _inflightComputations.GetOrAdd(
             @event.JobId,
-            @event.Kind,
-            @event.Request,
-            hazards: null,
-            @event.SubmittedAtUtc,
-            cancellationToken);
+            _ => new Lazy<Task>(
+                () => ComputeAsync(
+                    @event.JobId,
+                    @event.Kind,
+                    @event.Request,
+                    hazards: null,
+                    @event.SubmittedAtUtc,
+                    cancellationToken),
+                LazyThreadSafetyMode.ExecutionAndPublication));
+
+        try
+        {
+            await computation.Value;
+        }
+        finally
+        {
+            if (computation.IsValueCreated
+                && computation.Value.IsCompleted
+                && _inflightComputations.TryGetValue(@event.JobId, out var current)
+                && ReferenceEquals(current, computation))
+            {
+                _inflightComputations.TryRemove(@event.JobId, out _);
+            }
+        }
+    }
+
+    public async Task RecoverPendingJobsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_redis is not { IsConnected: true })
+        {
+            return;
+        }
+
+        RedisValue[] jobIds;
+        try
+        {
+            jobIds = await _redis.GetDatabase().SetMembersAsync(PendingJobsKey);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Durable route job recovery could not read the pending-job index.");
+            return;
+        }
+
+        foreach (var jobIdValue in jobIds)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var jobId = jobIdValue.ToString();
+            if (string.IsNullOrWhiteSpace(jobId))
+            {
+                continue;
+            }
+
+            var result = await GetResultAsync(jobId, cancellationToken);
+            if (result is null || result.Status is RouteJobStatus.Completed or RouteJobStatus.Failed)
+            {
+                await _redis.GetDatabase().SetRemoveAsync(PendingJobsKey, jobId);
+                continue;
+            }
+
+            if (result.Request is null)
+            {
+                _logger.LogWarning(
+                    "Pending route job {JobId} has no durable request payload and cannot be recovered automatically.",
+                    jobId);
+                continue;
+            }
+
+            await TryRecoverPendingJobDispatchAsync(
+                result.Kind,
+                result.Request,
+                hazards: null,
+                jobId: jobId,
+                dedupeKey: BuildJobDedupeKey(result.Kind, result.Request),
+                cancellationToken: cancellationToken);
+        }
     }
 
     public async Task<RouteJobResult?> GetResultAsync(string jobId, CancellationToken cancellationToken = default)
@@ -452,6 +581,16 @@ public sealed class RouteJobService : IRouteJobService, IRouteJobDispatchQueue
 
         try
         {
+            var persisted = JsonSerializer.Deserialize<PersistedRouteJob>(json, JobJsonOptions);
+            if (persisted?.Result is not null)
+            {
+                persisted.Result.Request = persisted.Request;
+                return persisted.Result;
+            }
+
+            // Accept jobs written by the pre-recovery schema during a rolling
+            // deployment. They remain pollable, but cannot be startup-recovered
+            // until a new submission supplies the request payload.
             return JsonSerializer.Deserialize<RouteJobResult>(json, JobJsonOptions);
         }
         catch (JsonException ex)
@@ -471,6 +610,7 @@ public sealed class RouteJobService : IRouteJobService, IRouteJobDispatchQueue
     {
         var result = await LoadOrCreateJobResultAsync(jobId, kind, submittedAt, CancellationToken.None);
         result.Kind = kind;
+        result.Request = request;
         result.Status = RouteJobStatus.Processing;
         await PersistAsync(result, CancellationToken.None);
 
@@ -500,8 +640,14 @@ public sealed class RouteJobService : IRouteJobService, IRouteJobDispatchQueue
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            result.Status = RouteJobStatus.Failed;
-            result.Error = "Route computation was cancelled during application shutdown.";
+            // A host shutdown is not a route failure. Leave the durable job pending
+            // so another worker or a startup recovery pass can safely retry it.
+            result.Status = RouteJobStatus.Pending;
+            result.Error = null;
+            result.CompletedAt = null;
+            _logger.LogInformation("Route job {JobId} was interrupted by application shutdown and remains pending.", jobId);
+            await PersistAsync(result, CancellationToken.None);
+            return;
         }
         catch (Exception ex)
         {
@@ -511,7 +657,18 @@ public sealed class RouteJobService : IRouteJobService, IRouteJobDispatchQueue
         }
 
         result.CompletedAt = DateTime.UtcNow;
-        await PersistAsync(result, CancellationToken.None);
+        try
+        {
+            await PersistAsync(result, CancellationToken.None);
+        }
+        catch
+        {
+            // Do not let a locally completed object mask a failed durable write.
+            // The broker can redeliver the event and recompute from the last
+            // durable Pending/Processing state after the cache recovers.
+            _jobs.TryRemove(jobId, out _);
+            throw;
+        }
         if (result.Status == RouteJobStatus.Completed)
         {
             await RememberCompletedJobAsync(kind, request, jobId, stoppingToken);
@@ -701,18 +858,29 @@ public sealed class RouteJobService : IRouteJobService, IRouteJobDispatchQueue
 
     private async Task PersistAsync(RouteJobResult result, CancellationToken cancellationToken)
     {
-        try
+        var json = JsonSerializer.Serialize(
+            new PersistedRouteJob
+            {
+                Result = result,
+                Request = result.Request
+            },
+            JobJsonOptions);
+        await _distributedCache.SetStringAsync(
+            JobCacheKey(result.JobId),
+            json,
+            new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = JobTtl },
+            cancellationToken);
+
+        if (_redis is { IsConnected: true })
         {
-            var json = JsonSerializer.Serialize(result, JobJsonOptions);
-            await _distributedCache.SetStringAsync(
-                JobCacheKey(result.JobId),
-                json,
-                new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = JobTtl },
-                cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Route job {JobId} could not be persisted to distributed cache", result.JobId);
+            if (result.Status is RouteJobStatus.Completed or RouteJobStatus.Failed)
+            {
+                await _redis.GetDatabase().SetRemoveAsync(PendingJobsKey, result.JobId);
+            }
+            else
+            {
+                await _redis.GetDatabase().SetAddAsync(PendingJobsKey, result.JobId);
+            }
         }
     }
 

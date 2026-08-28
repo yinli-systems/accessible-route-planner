@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using AccessCity.API.Serialization;
 using Microsoft.Extensions.Caching.Distributed;
-using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Caching.Memory;
 using NetTopologySuite.IO.Converters;
 
@@ -35,32 +34,70 @@ public interface IRouteOptionsCacheService
 
 public class RouteCacheService : IRouteCacheService
 {
-    private readonly HybridCache _cache;
+    private readonly IMemoryCache _memoryCache;
+    private readonly IDistributedCache _distributedCache;
+    private readonly ILogger<RouteCacheService> _logger;
     /// <summary>Repeat identical safe-path requests avoid OSRM within this window (see also RoutingService).</summary>
     private static readonly TimeSpan RouteTtl = TimeSpan.FromMinutes(15);
+    private static readonly JsonSerializerOptions CacheJsonOptions = CreateCacheJsonOptions();
 
-    public RouteCacheService(HybridCache cache)
+    public RouteCacheService(
+        IMemoryCache memoryCache,
+        IDistributedCache distributedCache,
+        ILogger<RouteCacheService> logger)
     {
-        _cache = cache;
+        _memoryCache = memoryCache;
+        _distributedCache = distributedCache;
+        _logger = logger;
     }
 
     public async Task<Models.RouteResponse?> TryGetAsync(string cacheKey)
     {
-#pragma warning disable EXTEXP0018
-        // HybridCache.GetOrCreateAsync always creates; we use a wrapper pattern instead.
-        return await _cache.GetOrCreateAsync<Models.RouteResponse?>(
-            cacheKey,
-            _ => ValueTask.FromResult<Models.RouteResponse?>(null),
-            new HybridCacheEntryOptions { Expiration = RouteTtl });
-#pragma warning restore EXTEXP0018
+        if (_memoryCache.TryGetValue(cacheKey, out Models.RouteResponse? cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        try
+        {
+            var json = await _distributedCache.GetStringAsync(cacheKey);
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return null;
+            }
+
+            var response = JsonSerializer.Deserialize<Models.RouteResponse>(json, CacheJsonOptions);
+            if (response is null)
+            {
+                return null;
+            }
+
+            _memoryCache.Set(cacheKey, response, RouteTtl);
+            return response;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Route cache key {CacheKey} could not be read.", cacheKey);
+            return null;
+        }
     }
 
     public async Task SetAsync(string cacheKey, Models.RouteResponse response)
     {
-#pragma warning disable EXTEXP0018
-        await _cache.SetAsync(cacheKey, response,
-            new HybridCacheEntryOptions { Expiration = RouteTtl });
-#pragma warning restore EXTEXP0018
+        _memoryCache.Set(cacheKey, response, RouteTtl);
+
+        try
+        {
+            var json = JsonSerializer.Serialize(response, CacheJsonOptions);
+            await _distributedCache.SetStringAsync(
+                cacheKey,
+                json,
+                new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = RouteTtl });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Route cache key {CacheKey} could not be written.", cacheKey);
+        }
     }
 
     public string BuildKey(double startLat, double startLng, double endLat, double endLng,
@@ -71,6 +108,17 @@ public class RouteCacheService : IRouteCacheService
         var prefs = RouteRequestFingerprint.CanonicalPreferences(preferences);
         var context = contextFingerprint ?? RouteRequestFingerprint.AlgorithmVersion;
         return $"route:v2:{startLat:F5}:{startLng:F5}:{endLat:F5}:{endLng:F5}:{profile}:{safetyWeight:F2}:prefs:{prefs}:ctx:{context}";
+    }
+
+    private static JsonSerializerOptions CreateCacheJsonOptions()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+        };
+        options.Converters.Add(new CoordinateJsonConverter());
+        options.Converters.Add(new GeoJsonConverterFactory());
+        return options;
     }
 }
 

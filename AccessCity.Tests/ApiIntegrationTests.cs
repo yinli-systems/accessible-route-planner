@@ -35,6 +35,16 @@ public class ApiIntegrationTests : IClassFixture<AccessCityApiFactory>
     }
 
     [Fact]
+    public async Task Health_Live_Returns_200_WithoutDependencyChecks()
+    {
+        var client = _factory.CreateClient();
+        var response = await client.GetAsync("/health/live");
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Healthy", body);
+    }
+
+    [Fact]
     public async Task Health_Ready_Returns_200()
     {
         var client = _factory.CreateClient();
@@ -96,7 +106,9 @@ public class ApiIntegrationTests : IClassFixture<AccessCityApiFactory>
     public async Task Auth_RefreshToken_Invalid_Returns_401()
     {
         var client = _factory.CreateClient();
-        var response = await client.PostAsync("/api/v1/auth/refresh-token?token=invalid-token", null);
+        var response = await client.PostAsJsonAsync(
+            "/api/v1/auth/refresh-token",
+            new RefreshTokenRequest("invalid-token"));
         Assert.True(response.StatusCode == HttpStatusCode.Unauthorized || response.StatusCode == HttpStatusCode.ServiceUnavailable);
     }
 
@@ -104,7 +116,9 @@ public class ApiIntegrationTests : IClassFixture<AccessCityApiFactory>
     public async Task Auth_RevokeToken_Invalid_Returns_404()
     {
         var client = _factory.CreateClient();
-        var response = await client.PostAsync("/api/v1/auth/revoke-token?token=invalid-token", null);
+        var response = await client.PostAsJsonAsync(
+            "/api/v1/auth/revoke-token",
+            new RefreshTokenRequest("invalid-token"));
         Assert.True(response.StatusCode == HttpStatusCode.NotFound || response.StatusCode == HttpStatusCode.ServiceUnavailable);
     }
 

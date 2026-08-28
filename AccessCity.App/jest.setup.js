@@ -5,6 +5,10 @@ jest.mock('@sentry/react-native', () => ({
   captureMessage: jest.fn(),
 }));
 
+// Reanimated 4 imports the native Worklets runtime. Use the supported Jest
+// mock before loading Reanimated so tests never try to initialise a native
+// TurboModule in Node.
+jest.mock('react-native-worklets', () => require('react-native-worklets/src/mock'));
 jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
 
 jest.mock('@expo/vector-icons', () => {
@@ -30,6 +34,9 @@ jest.mock('expo-haptics', () => ({
 }));
 
 jest.mock('expo-router', () => ({
+  DarkTheme: {},
+  DefaultTheme: {},
+  ThemeProvider: ({ children }) => children,
   router: {
     push: jest.fn(),
     replace: jest.fn(),
@@ -41,6 +48,13 @@ jest.mock('expo-router', () => ({
     back: jest.fn(),
   }),
   useLocalSearchParams: () => ({}),
+  useFocusEffect: (callback) => {
+    const React = require('react');
+    React.useLayoutEffect(() => {
+      const cleanup = callback();
+      return typeof cleanup === 'function' ? cleanup : undefined;
+    }, [callback]);
+  },
   useSegments: () => [],
   Stack: ({ children }) => children,
   Tabs: ({ children }) => children,

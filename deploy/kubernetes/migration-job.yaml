@@ -2,11 +2,21 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: accesscity-db-migrate
+  labels:
+    app: accesscity-db-migrate
+    accesscity.io/component: migration
+  annotations:
+    description: "One-shot schema migration for an immutable application image"
 spec:
+  ttlSecondsAfterFinished: 86400
   backoffLimit: 1
   template:
     spec:
       restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: migrate
           image: ghcr.io/kevin-li-2025/codeconquerors-api:latest
@@ -27,4 +37,9 @@ spec:
           envFrom:
             - secretRef:
                 name: accesscity-api-secrets
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           command: ["dotnet", "AccessCity.API.dll"]

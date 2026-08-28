@@ -21,6 +21,10 @@ public sealed class GlobalExceptionMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
+        // Keep the identifier in both the response envelope and a header so native/web
+        // clients can attach it to telemetry even when the body is empty or non-JSON.
+        context.Response.Headers["X-Correlation-Id"] = context.TraceIdentifier;
+
         try
         {
             await _next(context);

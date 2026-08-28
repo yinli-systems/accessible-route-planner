@@ -1328,6 +1328,9 @@ public class RoutingTests : IClassFixture<AccessCityApiFactory>
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("Workers:Routing:Enabled", "true");
+            builder.UseSetting("Workers:OsmImport:Enabled", "false");
+            builder.UseSetting("Workers:TileWarming:Enabled", "false");
             builder.ConfigureAppConfiguration((_, config) =>
             {
                 config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -1343,11 +1346,11 @@ public class RoutingTests : IClassFixture<AccessCityApiFactory>
                     ["Workers:TileWarming:Enabled"] = "false"
                 });
             });
-            builder.ConfigureServices(services =>
-            {
-                services.AddHostedService<AccessCity.API.Services.Background.RouteJobBackgroundService>();
-            });
         });
+
+        Assert.Contains(
+            factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>(),
+            service => service.GetType().Name == "RouteJobBackgroundService");
 
         var client = factory.CreateClient();
         var request = new
@@ -1382,7 +1385,9 @@ public class RoutingTests : IClassFixture<AccessCityApiFactory>
         }
 
         Assert.NotNull(final);
-        Assert.Equal(RouteJobStatus.Completed, final!.Status);
+        Assert.True(
+            final!.Status == RouteJobStatus.Completed,
+            $"Expected completed route job, got {final.Status}; error={final.Error ?? "<none>"}; jobId={jobId}");
         Assert.NotNull(final.Route);
         Assert.True(final.Route!.Distance > 0);
     }
@@ -1393,6 +1398,9 @@ public class RoutingTests : IClassFixture<AccessCityApiFactory>
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("Workers:Routing:Enabled", "true");
+            builder.UseSetting("Workers:OsmImport:Enabled", "false");
+            builder.UseSetting("Workers:TileWarming:Enabled", "false");
             builder.ConfigureAppConfiguration((_, config) =>
             {
                 config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -1409,10 +1417,6 @@ public class RoutingTests : IClassFixture<AccessCityApiFactory>
                     ["Workers:Routing:Enabled"] = "true",
                     ["Workers:TileWarming:Enabled"] = "false"
                 });
-            });
-            builder.ConfigureServices(services =>
-            {
-                services.AddHostedService<AccessCity.API.Services.Background.RouteJobBackgroundService>();
             });
         });
 
@@ -1450,7 +1454,7 @@ public class RoutingTests : IClassFixture<AccessCityApiFactory>
         }
 
         Assert.NotNull(final);
-        Assert.Equal(RouteJobStatus.Completed, final!.Status);
+        Assert.True(final!.Status == RouteJobStatus.Completed, final.Error);
         Assert.Equal(RouteJobKind.SafePathOptions, final.Kind);
         Assert.NotNull(final.Options);
         Assert.NotNull(final.Route);

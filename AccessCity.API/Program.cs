@@ -2,8 +2,6 @@ using AccessCity.API.Configuration;
 using AccessCity.API.Extensions;
 using Serilog;
 
-EnvironmentBootstrap.LoadRepoRootDotEnv();
-
 Log.Logger = new LoggerConfiguration()
     .WriteTo.Console()
     .CreateBootstrapLogger();
@@ -11,6 +9,14 @@ Log.Logger = new LoggerConfiguration()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
+    if (builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing"))
+    {
+        // Never load a repository .env file in Production. Deployment secrets
+        // must come from the platform secret store/environment provider.
+        EnvironmentBootstrap.LoadRepoRootDotEnv();
+        builder.Configuration.AddEnvironmentVariables();
+    }
+
     var keyPerFilePath = builder.Configuration["Secrets:KeyPerFilePath"]
         ?? Environment.GetEnvironmentVariable("ACCESSCITY_SECRETS_PATH")
         ?? "/mnt/secrets";

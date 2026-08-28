@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace AccessCity.API.Controllers;
 
-[Authorize]
+[Authorize(Policy = AccessCityAuthorizationPolicies.AdminOnly)]
 [ApiController]
 [ApiVersion("1.0")]
 [Route("api/v{version:apiVersion}/admin/accessibility-verifications")]

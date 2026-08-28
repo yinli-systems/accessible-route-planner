@@ -209,7 +209,10 @@ public class RoutingService : IRoutingService
         if (alternatives == null || alternatives.Count == 0
             || IsOsrmDetourExcessive(request.Start, request.End, alternatives))
         {
-            var rec = await FindSafePathAsync(request, hazardList, cancellationToken);
+            // Do not call FindSafePathAsync here: it would retry the same OSRM request
+            // after this alternatives lookup already failed, doubling dependency tail
+            // latency during an upstream timeout or outage.
+            var rec = await FindGraphOrFallbackRouteAsync(request, hazardList, cancellationToken);
             return new SafePathOptionsResponse { Recommended = rec, Variants = new List<RoutedOptionVariant>() };
         }
 
@@ -254,6 +257,25 @@ public class RoutingService : IRoutingService
         variants = DedupeVariantsBySimilarity(variants, 10.0);
 
         return new SafePathOptionsResponse { Recommended = recommended, Variants = variants };
+    }
+
+    private async Task<RouteResponse> FindGraphOrFallbackRouteAsync(
+        RouteRequest request,
+        List<HazardReport> hazardList,
+        CancellationToken cancellationToken)
+    {
+        var graphAttempt = await TryFindSafePathOnRealGraphAsync(
+            request,
+            hazardList,
+            cancellationToken);
+        if (HasDrawableRoute(graphAttempt.Response))
+        {
+            return graphAttempt.Response!;
+        }
+
+        var fallback = FindSafePathFallback(request, hazardList);
+        AddWarnings(fallback, graphAttempt.Warnings);
+        return fallback;
     }
 
     private async Task<RouteGraphData?> TryLoadRouteGraphAsync(RouteRequest request, CancellationToken cancellationToken)

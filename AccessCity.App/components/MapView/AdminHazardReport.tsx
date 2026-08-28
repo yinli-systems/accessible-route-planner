@@ -382,8 +382,12 @@ export default function AdminHazardReport({ onClose }: AdminHazardReportProps) {
   }
 
   useEffect(() => {
-    fetchPendingReports();
-    fetchReviewStats();
+    const refreshTask = setTimeout(() => {
+      void fetchPendingReports();
+      void fetchReviewStats();
+    }, 0);
+
+    return () => clearTimeout(refreshTask);
   }, []);
 
   const filteredReports = useMemo(() => {

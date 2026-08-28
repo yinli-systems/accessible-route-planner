@@ -32,6 +32,7 @@ import { authService } from "@/services/auth.service";
 import { ErrorMessage } from "@/components/ErrorMessage";
 import { useFormAnimation } from "@/hooks/use-form-animation";
 import { AppTheme } from "@/constants/theme";
+import { platformShadow } from "@/constants/platformShadow";
 
 export default function AuthScreen() {
   const [isSignup, setIsSignup] = useState(false);
@@ -59,10 +60,10 @@ export default function AuthScreen() {
     headerTranslateY.value = withSpring(0, { damping: 15 });
   }, [contentOpacity, headerTranslateY, isAuthenticated]);
 
-  useEffect(() => {
+  const clearFeedback = () => {
     setError(null);
     setSuccessMsg(null);
-  }, [isSignup]);
+  };
 
   const handleSocialAuth = (provider: string) => {
     void (async () => {
@@ -184,14 +185,20 @@ export default function AuthScreen() {
                     <Pressable
                       testID="index-auth-login-tab"
                       style={[styles.tab, !isSignup && styles.tabActive]}
-                      onPress={() => setIsSignup(false)}
+                      onPress={() => {
+                        setIsSignup(false);
+                        clearFeedback();
+                      }}
                     >
                       <Text style={[styles.tabText, !isSignup && styles.tabTextActive]}>Log In</Text>
                     </Pressable>
                     <Pressable
                       testID="index-auth-signup-tab"
                       style={[styles.tab, isSignup && styles.tabActive]}
-                      onPress={() => setIsSignup(true)}
+                      onPress={() => {
+                        setIsSignup(true);
+                        clearFeedback();
+                      }}
                     >
                       <Text style={[styles.tabText, isSignup && styles.tabTextActive]}>Sign Up</Text>
                     </Pressable>
@@ -454,11 +461,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: AppTheme.color.border,
     padding: 24,
-    shadowColor: AppTheme.color.shadow,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.08,
-    shadowRadius: 20,
-    elevation: 5,
+    ...platformShadow({
+      color: AppTheme.color.shadow,
+      offsetX: 0,
+      offsetY: 10,
+      opacity: 0.08,
+      blurRadius: 20,
+      elevation: 5,
+    }),
   },
   tabContainer: {
     flexDirection: "row",

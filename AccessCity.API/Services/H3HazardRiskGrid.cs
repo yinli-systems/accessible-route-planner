@@ -43,6 +43,15 @@ public sealed class H3HazardRiskGrid : IHazardRiskGrid
 
     private volatile H3GridSnapshot _snapshot = H3GridSnapshot.Empty;
 
+    // H3's coordinate conversion has a small allocation cost. Route scoring often
+    // revisits the same sample point, so retain only the last immutable snapshot
+    // lookup per thread. Snapshot identity prevents a rebuild from serving stale
+    // risk values, and ThreadStatic avoids locks or per-query cache allocations.
+    [ThreadStatic] private static H3GridSnapshot? _lastLookupSnapshot;
+    [ThreadStatic] private static double _lastLookupLatitude;
+    [ThreadStatic] private static double _lastLookupLongitude;
+    [ThreadStatic] private static double _lastLookupRisk;
+
     /// <inheritdoc/>
     public bool IsReady => _snapshot.IsReady;
 
@@ -52,10 +61,22 @@ public sealed class H3HazardRiskGrid : IHazardRiskGrid
         var snapshot = _snapshot;
         if (!snapshot.IsReady) return 0.0;
 
+        if (ReferenceEquals(_lastLookupSnapshot, snapshot)
+            && _lastLookupLatitude == latitude
+            && _lastLookupLongitude == longitude)
+        {
+            return _lastLookupRisk;
+        }
+
         var latLng = new LatLng(latitude * DegreesToRadians, longitude * DegreesToRadians);
         var index = H3Index.FromLatLng(latLng, H3Resolution);
+        var risk = snapshot.Cells.TryGetValue((ulong)index, out var indexedRisk) ? indexedRisk : 0.0;
 
-        return snapshot.Cells.TryGetValue((ulong)index, out var risk) ? risk : 0.0;
+        _lastLookupSnapshot = snapshot;
+        _lastLookupLatitude = latitude;
+        _lastLookupLongitude = longitude;
+        _lastLookupRisk = risk;
+        return risk;
     }
 
     /// <summary>

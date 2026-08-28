@@ -85,8 +85,10 @@ public class KafkaMessageBus : IMessageBus, IKafkaTopicInitializer, IDisposable
     public Task SubscribeAsync<T>(Func<T, Task> handler, CancellationToken cancellationToken = default) where T : IntegrationEvent
     {
         var topic = TopicFor<T>();
-        _ = Task.Run(() => ConsumeLoopAsync(topic, handler, cancellationToken), cancellationToken);
-        return Task.CompletedTask;
+        // Return the consumer task to the hosted service. Fire-and-forget
+        // consumers can outlive the host and turn normal shutdown cancellation
+        // into an unobserved route-worker failure.
+        return ConsumeLoopAsync(topic, handler, cancellationToken);
     }
 
     public void Dispose()

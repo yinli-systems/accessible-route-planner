@@ -1,9 +1,12 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.IdentityModel.Tokens.Jwt;
 using AccessCity.API.Configuration;
 using AccessCity.API.Data;
 using AccessCity.API.Models.Identity;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -18,6 +21,7 @@ public class AccessCityApiFactory : WebApplicationFactory<Program>
         PropertyNameCaseInsensitive = true,
         NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
+    private static readonly SemaphoreSlim AdminRoleLock = new(1, 1);
 
     private readonly SemaphoreSlim _importLock = new(1, 1);
     private bool _osmImported;
@@ -34,7 +38,7 @@ public class AccessCityApiFactory : WebApplicationFactory<Program>
             .AddEnvironmentVariables()
             .Build();
 
-        ConnectionString = PostgresConnectionStringResolver.Resolve(configuration);
+        ConnectionString = ResolveHostTestConnectionString(configuration);
         OsmFixturePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Fixtures", "test-network.osm"));
 
         ResetDatabaseState();
@@ -55,6 +59,14 @@ public class AccessCityApiFactory : WebApplicationFactory<Program>
     {
         options.HandleCookies = false;
         return base.CreateClient(options);
+    }
+
+    public HttpClient CreateWebClient()
+    {
+        return base.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            HandleCookies = true
+        });
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -108,6 +120,57 @@ public class AccessCityApiFactory : WebApplicationFactory<Program>
         return client;
     }
 
+    public async Task<HttpClient> CreateAdminAuthenticatedClientAsync(
+        WebApplicationFactoryClientOptions? options = null,
+        Action<HttpClient>? configureClient = null)
+    {
+        var client = await CreateAuthenticatedClientAsync(options, configureClient);
+        var accessToken = client.DefaultRequestHeaders.Authorization?.Parameter
+            ?? throw new InvalidOperationException("Authenticated client did not contain an access token.");
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(accessToken);
+        var userId = jwt.Claims.FirstOrDefault(claim =>
+                claim.Type == JwtRegisteredClaimNames.NameId
+                || claim.Type == System.Security.Claims.ClaimTypes.NameIdentifier)
+            ?.Value
+            ?? throw new InvalidOperationException("Authenticated token did not contain a user id.");
+
+        await AdminRoleLock.WaitAsync();
+        try
+        {
+            using var scope = Services.CreateScope();
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AccessCityUser>>();
+
+            if (!await roleManager.RoleExistsAsync("Admin"))
+            {
+                var roleResult = await roleManager.CreateAsync(new IdentityRole("Admin"));
+                if (!roleResult.Succeeded && !await roleManager.RoleExistsAsync("Admin"))
+                {
+                    throw new InvalidOperationException(
+                        $"Could not create test Admin role: {string.Join(", ", roleResult.Errors.Select(error => error.Description))}");
+                }
+            }
+
+            var user = await userManager.FindByIdAsync(userId)
+                ?? throw new InvalidOperationException("Test user was not found after registration.");
+            if (!await userManager.IsInRoleAsync(user, "Admin"))
+            {
+                var result = await userManager.AddToRoleAsync(user, "Admin");
+                if (!result.Succeeded)
+                {
+                    throw new InvalidOperationException(
+                        $"Could not grant test Admin role: {string.Join(", ", result.Errors.Select(error => error.Description))}");
+                }
+            }
+        }
+        finally
+        {
+            AdminRoleLock.Release();
+        }
+
+        return client;
+    }
+
     public async Task ImportOsmAsync(HttpClient client)
     {
         await _importLock.WaitAsync();
@@ -118,7 +181,8 @@ public class AccessCityApiFactory : WebApplicationFactory<Program>
                 return;
             }
 
-            var response = await client.PostAsync("/api/v1/admin/osm/import", content: null);
+            using var adminClient = await CreateAdminAuthenticatedClientAsync();
+            var response = await adminClient.PostAsync("/api/v1/admin/osm/import", content: null);
             response.EnsureSuccessStatusCode();
             _osmImported = true;
         }
@@ -217,5 +281,35 @@ public class AccessCityApiFactory : WebApplicationFactory<Program>
             END $$;
             """;
         command.ExecuteNonQuery();
+    }
+
+    private static string ResolveHostTestConnectionString(IConfiguration configuration)
+    {
+        var connectionString = PostgresConnectionStringResolver.Resolve(configuration);
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+
+        // appsettings.json is shared with Compose and therefore uses the
+        // service DNS name `db`. WebApplicationFactory runs in the host
+        // process, where that name does not exist; point only the test
+        // process at the published Docker Desktop port. Both values remain
+        // explicitly overridable for CI or a test runner inside Compose.
+        var configuredHost = Environment.GetEnvironmentVariable("ACCESSCITY_TEST_POSTGRES_HOST");
+        if (!string.IsNullOrWhiteSpace(configuredHost))
+        {
+            builder.Host = configuredHost;
+        }
+        else if (string.Equals(builder.Host, "db", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(builder.Host, "postgres", StringComparison.OrdinalIgnoreCase))
+        {
+            builder.Host = "127.0.0.1";
+        }
+
+        var configuredPort = Environment.GetEnvironmentVariable("ACCESSCITY_TEST_POSTGRES_PORT");
+        if (int.TryParse(configuredPort, out var port) && port is > 0 and <= 65535)
+        {
+            builder.Port = port;
+        }
+
+        return builder.ConnectionString;
     }
 }
